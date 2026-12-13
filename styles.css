@@ -151,3 +151,17 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
   bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 90px);
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; z-index: 30; font-size: .9rem;
 }
+
+/* v2 additions */
+.stat.solo { margin-bottom: 8px; }
+.stat.big.solo, .stat.solo { grid-column: span 2; }
+.stat.neg .value { color: var(--danger); }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; margin-bottom: 4px; scrollbar-width: none; }
+.chips.scroll::-webkit-scrollbar { display: none; }
+.chips.scroll .chip { flex: none; }
+.chip.swatch { width: 34px; height: 34px; padding: 0; }
+.chip.swatch.active { outline: 3px solid var(--text); }
+.hint.bad { color: var(--danger); }
+.seg button:disabled { opacity: .5; }
+.badge { margin-top: 4px; }
+.sheet .field input[type=checkbox] { width: auto; }

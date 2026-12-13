@@ -1,31 +1,27 @@
 'use strict';
 
 /* ============================================================
-   Expense Manager: a personal, offline-first expense tracker.
+   Expense Manager: a personal, offline-first money tracker (PKR).
    All data lives on the device (localStorage). The storage layer
    is isolated in `Store` so a Google Drive sync can be added later.
+
+   Data model (version 2)
+   - accounts:    bank accounts and cash, each with an opening balance
+   - entries:     every money movement. `type` decides how it is counted:
+       income            money earned (salary, transfer received, other)     +account
+       expense           spending with a category and method (POS, online…)  -account
+       transfer          own money moving between accounts (ATM, bank→bank)  -from +to
+       lend / repay      money lent to a person and returned                 -/+account
+       writeoff          part of a loan that will not come back              (no account)
+       committee_pay / committee_receive   committee installments and payout -/+account
+       invest / divest   money into / out of an investment                   -/+account
+   - people, committees, investments, valuations, categories
+   Fields `origin` and `ref` on entries, and `number` on accounts, are kept
+   for phase 2 (reading bank SMS in the Android version).
    ============================================================ */
 
 const STORE_KEY = 'expense-manager-v1';
-const DATA_VERSION = 1;
-
-const ENTRY_TYPES = {
-  expense:  { label: 'Expense',        short: 'Expense',  sign: -1 },
-  saving:   { label: 'Move to savings', short: 'Savings', sign: 0 },
-  income:   { label: 'Income',         short: 'Income',   sign: 1 },
-  invest:   { label: 'Invest from savings', short: 'Invest', sign: 0 },
-  withdraw: { label: 'Use from savings', short: 'Use savings', sign: 0 },
-  transfer: { label: 'Transfer', short: 'Transfer', sign: 0 },
-};
-const MAIN_TYPES = ['expense', 'transfer', 'income'];
-const MORE_TYPES = ['saving', 'withdraw', 'invest'];
-// Entry types that move money in or out of one account (Bank, Cash...).
-const ACCOUNT_TYPES = ['expense', 'income', 'saving', 'withdraw'];
-
-const DEFAULT_ACCOUNTS = [
-  { id: 'bank', name: 'Bank', emoji: '🏦', opening: 0 },
-  { id: 'cash', name: 'Cash', emoji: '💵', opening: 0 },
-];
+const DATA_VERSION = 2;
 
 const DEFAULT_CATEGORIES = [
   { id: 'home',       name: 'Home (general)',   emoji: '🏠', color: '#4f7cff' },
@@ -34,62 +30,39 @@ const DEFAULT_CATEGORIES = [
   { id: 'utilities',  name: 'Utility bills',    emoji: '💡', color: '#d4a017' },
   { id: 'transport',  name: 'Transport & fuel', emoji: '🚗', color: '#8e5cd9' },
   { id: 'health',     name: 'Health',           emoji: '💊', color: '#e5484d' },
-  { id: 'education',  name: 'Education',        emoji: '📚', color: '#0e9aa7' },
+  { id: 'education',  name: 'Education & fees', emoji: '📚', color: '#0e9aa7' },
   { id: 'dining',     name: 'Dining & outings', emoji: '🍽️', color: '#c2185b' },
   { id: 'family',     name: 'Family & gifts',   emoji: '🎁', color: '#6d8a1f' },
   { id: 'other',      name: 'Other',            emoji: '📦', color: '#7a7f8a' },
 ];
-
-const INVESTMENT_KINDS = ['Mutual fund', 'Stocks', 'Gold', 'Property', 'National Savings', 'Bank deposit', 'Business', 'Crypto', 'Other'];
 const PALETTE = ['#4f7cff', '#22a06b', '#e2683c', '#d4a017', '#8e5cd9', '#e5484d', '#0e9aa7', '#c2185b', '#6d8a1f', '#7a7f8a'];
+const INVESTMENT_KINDS = ['Mutual fund', 'Stocks', 'Gold', 'Property', 'National Savings', 'Bank deposit', 'Business', 'Crypto', 'Other'];
 
-/* ---------------- Storage ---------------- */
-
-const Store = {
-  empty() {
-    return {
-      version: DATA_VERSION,
-      categories: DEFAULT_CATEGORIES.map(c => ({ ...c })),
-      accounts: DEFAULT_ACCOUNTS.map(a => ({ ...a })),
-      entries: [],
-      investments: [],
-      valuations: [],
-      settings: { openingSavings: 0, openingDate: today(), setupDone: false, lastAccount: 'bank' },
-      updatedAt: new Date().toISOString(),
-    };
-  },
-  load() {
-    try {
-      const raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return this.empty();
-      return this.normalize(JSON.parse(raw));
-    } catch (e) {
-      console.error('Could not read saved data', e);
-      return this.empty();
-    }
-  },
-  save(data) {
-    data.updatedAt = new Date().toISOString();
-    localStorage.setItem(STORE_KEY, JSON.stringify(data));
-  },
-  normalize(d) {
-    if (!d || typeof d !== 'object') throw new Error('Not a valid backup file');
-    const out = this.empty();
-    if (Array.isArray(d.categories) && d.categories.length) out.categories = d.categories;
-    for (const k of ['entries', 'investments', 'valuations']) if (Array.isArray(d[k])) out[k] = d[k];
-    if (d.settings && typeof d.settings === 'object') out.settings = { ...out.settings, ...d.settings };
-    if (Array.isArray(d.accounts) && d.accounts.length) out.accounts = d.accounts;
-    else if (out.settings.openingBalance) out.accounts[0].opening = out.settings.openingBalance; // data from before accounts existed
-    delete out.settings.openingBalance;
-    const firstAcc = out.accounts[0].id;
-    for (const e of out.entries) {
-      if (ACCOUNT_TYPES.includes(e.type) && !out.accounts.some(a => a.id === e.accountId)) e.accountId = firstAcc;
-    }
-    out.updatedAt = d.updatedAt || out.updatedAt;
-    return out;
-  },
-};
-
+/* What the person can pick on the entry screen, per account kind and direction.
+   `needs` decides which extra field is shown. */
+const ACTIONS = [
+  // Money in
+  { id: 'salary',   dir: 'in',  label: 'Salary',              emoji: '💼', type: 'income', source: 'salary' },
+  { id: 'received', dir: 'in',  label: 'Transfer received',   emoji: '📥', type: 'income', source: 'transfer', kinds: ['bank'] },
+  { id: 'repay',    dir: 'in',  label: 'Lent money returned', emoji: '↩️', type: 'repay', needs: 'person' },
+  { id: 'cpayout',  dir: 'in',  label: 'Committee payout',    emoji: '🎉', type: 'committee_receive', needs: 'committee' },
+  { id: 'divest',   dir: 'in',  label: 'Investment cash-out', emoji: '💵', type: 'divest', needs: 'investment' },
+  { id: 'found',    dir: 'in',  label: 'Found / other',       emoji: '🪙', type: 'income', source: 'other', kinds: ['cash'] },
+  { id: 'otherin',  dir: 'in',  label: 'Other income',        emoji: '💰', type: 'income', source: 'other', kinds: ['bank'] },
+  // Money out
+  { id: 'atm',      dir: 'out', label: 'ATM withdrawal',      emoji: '🏧', type: 'transfer', method: 'atm', needs: 'cashAccount', kinds: ['bank'] },
+  { id: 'pos',      dir: 'out', label: 'POS / card purchase', emoji: '💳', type: 'expense', method: 'pos', needs: 'category', kinds: ['bank'] },
+  { id: 'online',   dir: 'out', label: 'Online purchase',     emoji: '🛍️', type: 'expense', method: 'online', needs: 'category', kinds: ['bank'] },
+  { id: 'sendpay',  dir: 'out', label: 'Transfer: payment or fee', emoji: '📤', type: 'expense', method: 'transfer', needs: 'category', kinds: ['bank'] },
+  { id: 'spend',    dir: 'out', label: 'Cash expense',        emoji: '🧾', type: 'expense', method: 'cash', needs: 'category', kinds: ['cash'] },
+  { id: 'lend',     dir: 'out', label: 'Lend to someone',     emoji: '🤝', type: 'lend', needs: 'person' },
+  { id: 'cpay',     dir: 'out', label: 'Committee installment', emoji: '🗓️', type: 'committee_pay', needs: 'committee' },
+  { id: 'invest',   dir: 'out', label: 'Invest',              emoji: '📈', type: 'invest', needs: 'investment' },
+  { id: 'move',     dir: 'out', label: 'To my other account', emoji: '🔁', type: 'transfer', method: 'own', needs: 'toAccount' },
+];
+const actionById = id => ACTIONS.find(a => a.id === id);
+const METHOD_LABEL = { pos: 'POS / card', online: 'Online', transfer: 'Bank transfer', cash: 'Cash', other: 'Other' };
+const SOURCE_LABEL = { salary: 'Salary', transfer: 'Transfer received', other: 'Other income' };
 
 /* ---------------- Helpers ---------------- */
 
@@ -99,18 +72,32 @@ const pct = n => (n > 0 ? '+' : '') + (Math.round(n * 10) / 10) + '%';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = sel => document.querySelector(sel);
+const sum = (list, f = e => e.amount) => list.reduce((s, x) => s + (f(x) || 0), 0);
 
 const pad = n => String(n).padStart(2, '0');
 const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const parseDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const parseDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d || 1); };
 const today = () => isoDate(new Date());
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const prettyDate = s => { const d = parseDate(s); return `${DAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 const shortDate = s => { const d = parseDate(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+const monthLabel = ym => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 
-/** Returns {start, end (exclusive), label} for a period containing `anchor`. Weeks start on Monday. */
+function parseAmount(v) {
+  const n = Number(String(v).replace(/[,\s]/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+function parseSigned(v) {
+  const t = String(v).trim();
+  if (t === '') return 0;
+  const n = Number(t.replace(/[,\s]/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** {start, end (exclusive), label} for a week (Mon-Sun), month or year containing `anchor`. */
 function periodRange(kind, anchor) {
   const a = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
   if (kind === 'week') {
@@ -135,131 +122,264 @@ function shiftAnchor(kind, anchor, step) {
 }
 const inRange = (e, r) => e.date >= isoDate(r.start) && e.date < isoDate(r.end);
 
-const catById = id => db.categories.find(c => c.id === id) || { id, name: 'Unknown', emoji: '❔', color: '#999' };
-const invById = id => db.investments.find(i => i.id === id) || { id, name: 'Deleted investment' };
+/* ---------------- Storage & migration ---------------- */
 
-function sumBy(entries, type) { return entries.filter(e => e.type === type).reduce((s, e) => s + e.amount, 0); }
+const Store = {
+  empty() {
+    return {
+      version: DATA_VERSION,
+      accounts: [{ id: 'cash', name: 'Cash in hand', kind: 'cash', emoji: '💵', opening: 0 }],
+      categories: DEFAULT_CATEGORIES.map(c => ({ ...c })),
+      entries: [],
+      people: [],
+      committees: [],
+      investments: [],
+      valuations: [],
+      settings: { openingDate: today(), setupDone: false, lastAccount: null },
+      updatedAt: new Date().toISOString(),
+    };
+  },
+  load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      return raw ? this.normalize(JSON.parse(raw)) : this.empty();
+    } catch (e) {
+      console.error('Could not read saved data', e);
+      return this.empty();
+    }
+  },
+  save(data) {
+    data.updatedAt = new Date().toISOString();
+    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+  },
+  normalize(d) {
+    if (!d || typeof d !== 'object') throw new Error('Not a valid backup file');
+    if ((d.version || 1) < 2) d = migrateV1(d);
+    const out = this.empty();
+    for (const k of ['accounts', 'categories']) if (Array.isArray(d[k]) && d[k].length) out[k] = d[k];
+    for (const k of ['entries', 'people', 'committees', 'investments', 'valuations']) if (Array.isArray(d[k])) out[k] = d[k];
+    if (d.settings && typeof d.settings === 'object') out.settings = { ...out.settings, ...d.settings };
+    out.updatedAt = d.updatedAt || out.updatedAt;
+    return out;
+  },
+};
 
-function totals(entries) {
+/** Converts data from the first version (Bank/Cash + a separate savings pool) to version 2. */
+function migrateV1(d) {
+  const st = d.settings || {};
+  let accounts = Array.isArray(d.accounts) && d.accounts.length
+    ? d.accounts.map(a => ({ ...a, kind: a.kind || (a.id === 'cash' ? 'cash' : 'bank') }))
+    : [{ id: 'bank', name: 'Bank', kind: 'bank', emoji: '🏦', opening: st.openingBalance || 0 }, { id: 'cash', name: 'Cash in hand', kind: 'cash', emoji: '💵', opening: 0 }];
+  const entries = Array.isArray(d.entries) ? d.entries : [];
+  const first = accounts[0].id;
+  const kindOf = id => (accounts.find(a => a.id === id) || {}).kind;
+  const needSavings = (st.openingSavings || 0) > 0 || entries.some(e => ['saving', 'withdraw', 'invest'].includes(e.type));
+  if (needSavings && !accounts.some(a => a.id === 'savings')) accounts.push({ id: 'savings', name: 'Savings', kind: 'bank', emoji: '🐖', opening: st.openingSavings || 0 });
+  const out = [];
+  for (const e of entries) {
+    const acc = e.accountId || first;
+    const base = { id: e.id, amount: e.amount, date: e.date, note: e.note || '', createdAt: e.createdAt || new Date().toISOString(), origin: 'manual' };
+    if (e.type === 'expense') {
+      const cash = kindOf(acc) === 'cash';
+      out.push({ ...base, type: 'expense', action: cash ? 'spend' : 'pos', method: cash ? 'cash' : 'pos', accountId: acc, categoryId: e.categoryId });
+    } else if (e.type === 'income') {
+      out.push({ ...base, type: 'income', action: kindOf(acc) === 'cash' ? 'found' : 'otherin', source: 'other', accountId: acc });
+    } else if (e.type === 'transfer') {
+      const atm = kindOf(e.fromAccountId) === 'bank' && kindOf(e.toAccountId) === 'cash';
+      out.push({ ...base, type: 'transfer', action: atm ? 'atm' : 'move', method: atm ? 'atm' : 'own', accountId: e.fromAccountId, toAccountId: e.toAccountId });
+    } else if (e.type === 'saving') {
+      out.push({ ...base, type: 'transfer', action: 'move', method: 'own', accountId: acc, toAccountId: 'savings' });
+    } else if (e.type === 'withdraw') {
+      out.push({ ...base, type: 'transfer', action: 'move', method: 'own', accountId: 'savings', toAccountId: acc });
+    } else if (e.type === 'invest') {
+      out.push({ ...base, type: 'invest', action: 'invest', accountId: 'savings', investmentId: e.investmentId });
+    }
+  }
   return {
-    spent: sumBy(entries, 'expense'),
-    saved: sumBy(entries, 'saving'),
-    income: sumBy(entries, 'income'),
-    invested: sumBy(entries, 'invest'),
-    withdrawn: sumBy(entries, 'withdraw'),
+    ...d, version: 2, accounts, entries: out,
+    settings: { openingDate: st.openingDate || today(), setupDone: !!st.setupDone, lastAccount: null },
   };
 }
 
-function byCategory(entries) {
+let db = Store.load();
+const persist = () => Store.save(db);
+
+/* ---------------- Calculations ---------------- */
+
+const catById = id => db.categories.find(c => c.id === id) || { id, name: 'Unknown', emoji: '❔', color: '#999' };
+const accById = id => db.accounts.find(a => a.id === id) || { id, name: 'Deleted account', emoji: '❔', kind: 'bank' };
+const personById = id => db.people.find(p => p.id === id) || { id, name: 'Unknown person' };
+const comById = id => db.committees.find(c => c.id === id) || { id, name: 'Deleted committee', installment: 0, months: 0 };
+const invById = id => db.investments.find(i => i.id === id) || { id, name: 'Deleted investment' };
+const openAccounts = () => db.accounts.filter(a => !a.closed);
+
+const CREDIT_TYPES = ['income', 'repay', 'committee_receive', 'divest'];
+const DEBIT_TYPES = ['expense', 'lend', 'committee_pay', 'invest'];
+
+/** How an entry changes the balance of one account. */
+function delta(e, accId) {
+  if (e.type === 'transfer') return (e.toAccountId === accId ? e.amount : 0) - (e.accountId === accId ? e.amount : 0);
+  if (e.accountId !== accId) return 0;
+  if (CREDIT_TYPES.includes(e.type)) return e.amount;
+  if (DEBIT_TYPES.includes(e.type)) return -e.amount;
+  return 0;
+}
+const accountBalance = id => (Number(accById(id).opening) || 0) + sum(db.entries, e => delta(e, id));
+const totalInAccounts = () => sum(db.accounts, a => accountBalance(a.id));
+
+const byType = (list, type) => sum(list.filter(e => e.type === type));
+
+/** Income, spending and where the savings went, for a list of entries. */
+function flows(list) {
+  const income = byType(list, 'income');
+  const spent = byType(list, 'expense');
+  const writeoff = byType(list, 'writeoff');
+  const lending = byType(list, 'lend') - byType(list, 'repay') - writeoff;
+  const committees = byType(list, 'committee_pay') - byType(list, 'committee_receive');
+  const invested = byType(list, 'invest') - byType(list, 'divest');
+  const saved = income - spent - writeoff;
+  return { income, spent, writeoff, saved, lending, committees, invested, kept: saved - lending - committees - invested };
+}
+
+function byCategory(list) {
   const map = new Map();
-  for (const e of entries) if (e.type === 'expense') map.set(e.categoryId, (map.get(e.categoryId) || 0) + e.amount);
+  for (const e of list) if (e.type === 'expense') map.set(e.categoryId, (map.get(e.categoryId) || 0) + e.amount);
   return [...map.entries()].map(([id, amount]) => ({ cat: catById(id), amount })).sort((a, b) => b.amount - a.amount);
 }
 
-/** Savings not yet invested: starting savings + moved in − invested − used. */
-function savingsBalance() {
-  const t = totals(db.entries);
-  return (db.settings.openingSavings || 0) + t.saved - t.invested - t.withdrawn;
+function personSummary(p) {
+  const mine = db.entries.filter(e => e.personId === p.id);
+  const lent = byType(mine, 'lend'), returned = byType(mine, 'repay'), writtenOff = byType(mine, 'writeoff');
+  return { lent, returned, writtenOff, outstanding: lent - returned - writtenOff, entries: mine };
 }
 
-/** One account's balance: opening + income + from savings + transfers in − spent − to savings − transfers out. */
-function accountBalance(id) {
-  const acc = db.accounts.find(a => a.id === id);
-  let bal = acc ? Number(acc.opening) || 0 : 0;
-  for (const e of db.entries) {
-    if (e.type === 'transfer') {
-      if (e.toAccountId === id) bal += e.amount;
-      if (e.fromAccountId === id) bal -= e.amount;
-    } else if (e.accountId === id) {
-      if (e.type === 'income' || e.type === 'withdraw') bal += e.amount;
-      else if (e.type === 'expense' || e.type === 'saving') bal -= e.amount;
-    }
-  }
-  return bal;
+function committeeSummary(c) {
+  const mine = db.entries.filter(e => e.committeeId === c.id);
+  const paid = byType(mine, 'committee_pay'), received = byType(mine, 'committee_receive');
+  const paidCount = c.installment ? Math.round(paid / c.installment) : 0;
+  const left = Math.max(0, c.months - paidCount);
+  const total = c.installment * c.months;
+  const net = paid - received;
+  const payoutMonth = c.startMonth ? addMonths(c.startMonth, (c.payoutTurn || 1) - 1) : null;
+  let status, cls;
+  if (received <= 0) { status = `Saving · payout ${payoutMonth ? 'due ' + monthLabel(payoutMonth) : 'turn ' + c.payoutTurn}`; cls = 'growing'; }
+  else if (net < -0.5) { status = `Payout received · you still owe ${money(-net)}`; cls = 'stagnant'; }
+  else if (left === 0) { status = 'Completed'; cls = 'new'; }
+  else { status = 'Payout received'; cls = 'new'; }
+  return { paid, received, paidCount, left, total, net, payoutMonth, status, cls, entries: mine };
 }
-/** Money available to spend across all accounts (savings and investments not included). */
-const currentBalance = () => db.accounts.reduce((s, a) => s + accountBalance(a.id), 0);
-const accById = id => db.accounts.find(a => a.id === id) || { id, name: 'Deleted account', emoji: '❔' };
-const defaultAccount = () => (db.accounts.some(a => a.id === db.settings.lastAccount) ? db.settings.lastAccount : db.accounts[0].id);
 
-/** Investment summary: amount put in, latest value, gain and status. */
 function investmentSummary(inv) {
-  const invested = db.entries.filter(e => e.type === 'invest' && e.investmentId === inv.id).reduce((s, e) => s + e.amount, 0);
+  const mine = db.entries.filter(e => e.investmentId === inv.id);
+  const invested = byType(mine, 'invest') - byType(mine, 'divest');
   const vals = db.valuations.filter(v => v.investmentId === inv.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-  const latest = vals[vals.length - 1];
-  const prev = vals[vals.length - 2];
+  const latest = vals[vals.length - 1], prev = vals[vals.length - 2];
   const current = latest ? latest.value : invested;
   const gain = current - invested;
   const ret = invested > 0 ? (gain / invested) * 100 : 0;
   let status = 'new';
   if (latest && invested > 0) status = ret > 1 ? 'growing' : ret < -1 ? 'losing' : 'stagnant';
   const lastChange = latest && prev && prev.value > 0 ? ((latest.value - prev.value) / prev.value) * 100 : null;
-  return { invested, current, gain, ret, status, latest, lastChange, vals };
+  return { invested, current, gain, ret, status, lastChange, vals, entries: mine };
 }
 const STATUS_LABEL = { growing: 'Growing', stagnant: 'Stagnant', losing: 'Losing', new: 'No value yet' };
 
+const lendingOutstanding = () => sum(db.people, p => personSummary(p).outstanding);
+const committeesNet = () => sum(db.committees, c => committeeSummary(c).net);
+const investmentsValue = () => sum(db.investments, i => investmentSummary(i).current);
+
+/* ---------------- Entry display ---------------- */
+
 function entryTitle(e) {
-  if (e.type === 'expense') { const c = catById(e.categoryId); return { emoji: c.emoji, name: c.name }; }
-  if (e.type === 'saving') return { emoji: '🏦', name: 'Moved to savings' };
-  if (e.type === 'income') return { emoji: '💰', name: 'Income' };
-  if (e.type === 'invest') return { emoji: '📈', name: 'Invested: ' + invById(e.investmentId).name };
-  if (e.type === 'transfer') return { emoji: '🔁', name: `${accById(e.fromAccountId).name} → ${accById(e.toAccountId).name}` };
-  return { emoji: '↩️', name: 'Used from savings' };
+  switch (e.type) {
+    case 'expense': { const c = catById(e.categoryId); return { emoji: c.emoji, name: c.name }; }
+    case 'income': { const a = actionById(e.action); return { emoji: a?.emoji || '💰', name: a?.label || SOURCE_LABEL[e.source] || 'Income' }; }
+    case 'transfer': return e.method === 'atm'
+      ? { emoji: '🏧', name: 'ATM withdrawal' }
+      : { emoji: '🔁', name: `${accById(e.accountId).name} → ${accById(e.toAccountId).name}` };
+    case 'lend': return { emoji: '🤝', name: 'Lent to ' + personById(e.personId).name };
+    case 'repay': return { emoji: '↩️', name: 'Returned by ' + personById(e.personId).name };
+    case 'writeoff': return { emoji: '✖️', name: 'Written off: ' + personById(e.personId).name };
+    case 'committee_pay': return { emoji: '🗓️', name: 'Committee: ' + comById(e.committeeId).name };
+    case 'committee_receive': return { emoji: '🎉', name: 'Committee payout: ' + comById(e.committeeId).name };
+    case 'invest': return { emoji: '📈', name: 'Invested: ' + invById(e.investmentId).name };
+    case 'divest': return { emoji: '💵', name: 'Cashed out: ' + invById(e.investmentId).name };
+    default: return { emoji: '❔', name: e.type };
+  }
 }
-function entryAmountHtml(e) {
-  const cls = e.type === 'expense' ? '' : e.type === 'income' ? 'good' : 'muted';
-  const sign = e.type === 'expense' ? '-' : e.type === 'income' ? '+' : '';
-  return `<span class="amt ${cls}">${sign}${money(e.amount)}</span>`;
+function entrySub(e) {
+  const parts = [];
+  if (e.type === 'transfer' && e.method === 'atm') parts.push(`${accById(e.accountId).name} → ${accById(e.toAccountId).name}`);
+  else if (e.accountId && e.type !== 'transfer') parts.push(accById(e.accountId).name);
+  if (e.type === 'expense' && e.method && e.method !== 'cash') parts.push(METHOD_LABEL[e.method]);
+  parts.push(e.note || shortDate(e.date));
+  return parts.join(' · ');
 }
-function entryRow(e) {
+function entryRow(e, accId) {
   const t = entryTitle(e);
+  let d, cls;
+  if (accId) { d = delta(e, accId); cls = d > 0 ? 'good' : ''; }
+  else if (e.type === 'income') { d = e.amount; cls = 'good'; }
+  else if (e.type === 'expense') { d = -e.amount; cls = ''; }
+  else { d = 0; cls = 'muted'; }
+  const txt = d > 0 ? '+' + money(d) : d < 0 ? '-' + money(-d) : money(e.amount);
   return `<li class="tap" data-edit="${esc(e.id)}">
     <div class="emoji">${t.emoji}</div>
-    <div class="grow"><div class="title">${esc(t.name)}</div>
-      <div class="small muted title">${esc([ACCOUNT_TYPES.includes(e.type) && db.accounts.length > 1 ? accById(e.accountId).name : '', e.note || shortDate(e.date)].filter(Boolean).join(' · '))}</div></div>
-    ${entryAmountHtml(e)}</li>`;
+    <div class="grow"><div class="title">${esc(t.name)}</div><div class="small muted title">${esc(entrySub(e))}</div></div>
+    <span class="amt ${cls}">${txt}</span></li>`;
 }
+const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2200);
 }
-
-let db = Store.load();
-const persist = () => Store.save(db);
+const stat = (label, value, extra = '', cls = '') => `<div class="stat ${cls}"><div class="label">${label}</div><div class="value">${value}</div>${extra}</div>`;
 
 /* ---------------- Views ---------------- */
 
-const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), historyAnchor: new Date() };
-
-const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings & investments', settings: 'Settings' };
+const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date() };
+const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
 
 function render() {
   $('#title').textContent = TITLES[ui.tab];
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   $('#view').innerHTML = VIEWS[ui.tab]();
-  window.scrollTo(0, 0);
+}
+
+function savingsBreakdown(f) {
+  const row = (label, v, hint) => `<li><div class="grow"><div>${label}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div><span class="amt ${v < 0 ? 'bad' : ''}">${money(v)}</span></li>`;
+  return `<ul class="list">
+    ${row(f.kept >= 0 ? 'Kept in your accounts' : 'Taken from your accounts', f.kept)}
+    ${f.committees ? (f.committees > 0 ? row('Into committees', f.committees) : row('Committee payout received', f.committees, 'you pay this back in later installments')) : ''}
+    ${f.lending ? row('Lent out (net)', f.lending, f.lending < 0 ? 'more came back than went out' : '') : ''}
+    ${f.invested ? row('Into investments', f.invested) : ''}
+  </ul>`;
 }
 
 const VIEWS = {
   home() {
     const r = periodRange('month', new Date());
     const month = db.entries.filter(e => inRange(e, r));
-    const t = totals(month);
+    const f = flows(month);
     const cats = byCategory(month).slice(0, 3);
-    const recent = [...db.entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
-    const bal = currentBalance();
+    const recent = sortNewest(db.entries).slice(0, 6);
+    const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
     return `
+      <div class="card">
+        <h2>Your money</h2>
+        ${stat('Total in your accounts', money(totalInAccounts()), '', 'big solo')}
+        <ul class="list">${accs.map(a => { const v = accountBalance(a.id); return `
+          <li class="tap" data-accview="${esc(a.id)}"><div class="emoji">${a.emoji}</div><div class="grow title">${esc(a.name)}</div>
+            <span class="amt ${v < 0 ? 'bad' : ''}">${money(v)}</span><span class="muted">›</span></li>`; }).join('')}</ul>
+      </div>
       <div class="card">
         <h2>${esc(r.label)}</h2>
         <div class="stats">
-          <div class="stat big"><div class="label">Current balance (available to spend)</div><div class="value ${bal < 0 ? 'bad' : ''}">${money(bal)}</div>
-            <div class="row" style="flex-wrap:wrap;gap:4px 14px;margin-top:6px">${db.accounts.map(a => { const v = accountBalance(a.id); return `<span class="small"><span class="muted">${a.emoji} ${esc(a.name)}</span> <b class="${v < 0 ? 'bad' : ''}">${money(v)}</b></span>`; }).join('')}</div></div>
-          <div class="stat"><div class="label">Spent this month</div><div class="value">${money(t.spent)}</div></div>
-          <div class="stat"><div class="label">Moved to savings</div><div class="value">${money(t.saved)}</div></div>
-          <div class="stat"><div class="label">Income this month</div><div class="value">${money(t.income)}</div></div>
-          <div class="stat"><div class="label">Savings balance</div><div class="value">${money(savingsBalance())}</div></div>
+          ${stat('Income', money(f.income))}
+          ${stat('Spent', money(f.spent))}
+          ${stat('Saved (income − spent)', money(f.saved), f.income ? `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}
         </div>
       </div>
       <div class="card">
@@ -267,28 +387,34 @@ const VIEWS = {
         ${cats.length ? `<ul class="list">${cats.map(({ cat, amount }) => `
           <li><div class="emoji">${cat.emoji}</div>
             <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
-            <div class="bar"><div style="width:${(amount / t.spent) * 100}%;background:${esc(cat.color)}"></div></div></div></li>`).join('')}</ul>`
+            <div class="bar"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div></div></li>`).join('')}</ul>`
           : `<div class="empty">No expenses yet this month.<br>Tap <b>+</b> to add one.</div>`}
       </div>
       <div class="card">
         <div class="row between"><h2>Recent</h2>${recent.length ? '<button class="btn small secondary" data-go="history">See all</button>' : ''}</div>
-        ${recent.length ? `<ul class="list">${recent.map(entryRow).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
+        ${recent.length ? `<ul class="list">${recent.map(e => entryRow(e)).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
       </div>`;
   },
 
   history() {
     const r = periodRange('month', ui.historyAnchor);
-    const items = db.entries.filter(e => inRange(e, r)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-    const t = totals(items);
+    const acc = ui.historyAcc;
+    const items = sortNewest(db.entries.filter(e => inRange(e, r) && (acc === 'all' || e.accountId === acc || e.toAccountId === acc)));
     const groups = new Map();
     for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
+    const inSum = acc === 'all' ? byType(items, 'income') : sum(items, e => Math.max(0, delta(e, acc)));
+    const outSum = acc === 'all' ? byType(items, 'expense') : sum(items, e => Math.max(0, -delta(e, acc)));
     return `
+      <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '📋' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}">${a.emoji} ${esc(a.name)}</button>`).join('')}</div>
       <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month">›</button></div>
-      <div class="card"><div class="row between"><span class="muted">Spent</span><span class="amt">${money(t.spent)}</span></div>
-        <div class="row between small"><span class="muted">Moved to savings</span><span class="amt">${money(t.saved)}</span></div></div>
+      <div class="card">
+        <div class="row between"><span class="muted">${acc === 'all' ? 'Income' : 'Money in'}</span><span class="amt good">${money(inSum)}</span></div>
+        <div class="row between"><span class="muted">${acc === 'all' ? 'Spent' : 'Money out'}</span><span class="amt">${money(outSum)}</span></div>
+        ${acc !== 'all' ? `<div class="row between small"><span class="muted">Balance now</span><span class="amt">${money(accountBalance(acc))}</span></div>` : ''}
+      </div>
       ${items.length ? [...groups.entries()].map(([date, list]) => `
         <div class="day-head">${esc(prettyDate(date))}</div>
-        <div class="card" style="padding:4px 14px"><ul class="list">${list.map(entryRow).join('')}</ul></div>`).join('')
+        <div class="card" style="padding:4px 14px"><ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul></div>`).join('')
         : '<div class="empty">No entries in this month.</div>'}`;
   },
 
@@ -296,118 +422,141 @@ const VIEWS = {
     const k = ui.reportKind;
     const r = periodRange(k, ui.reportAnchor);
     const items = db.entries.filter(e => inRange(e, r));
-    const t = totals(items);
+    const f = flows(items);
     const prevR = periodRange(k, shiftAnchor(k, ui.reportAnchor, -1));
-    const prevSpent = sumBy(db.entries.filter(e => inRange(e, prevR)), 'expense');
-    const change = prevSpent > 0 ? ((t.spent - prevSpent) / prevSpent) * 100 : null;
+    const prevSpent = byType(db.entries.filter(e => inRange(e, prevR)), 'expense');
+    const change = prevSpent > 0 ? ((f.spent - prevSpent) / prevSpent) * 100 : null;
     const cats = byCategory(items);
+    const expenses = items.filter(e => e.type === 'expense');
 
-    // Spending over time: days for week/month, months for year.
     const buckets = [];
     if (k === 'year') {
       for (let m = 0; m < 12; m++) buckets.push({ label: MONTHS[m][0], from: new Date(r.start.getFullYear(), m, 1), to: new Date(r.start.getFullYear(), m + 1, 1) });
     } else {
       for (let d = new Date(r.start); d < r.end; d = addDays(d, 1)) {
         const day = d.getDate();
-        const label = k === 'week' ? DAYS[d.getDay()][0] : (day === 1 || day % 5 === 0 ? String(day) : '');
-        buckets.push({ label, from: new Date(d), to: addDays(d, 1) });
+        buckets.push({ label: k === 'week' ? DAYS[d.getDay()][0] : (day === 1 || day % 5 === 0 ? String(day) : ''), from: new Date(d), to: addDays(d, 1) });
       }
     }
-    for (const b of buckets) b.value = sumBy(items.filter(e => inRange(e, { start: b.from, end: b.to })), 'expense');
-    const maxB = Math.max(1, ...buckets.map(b => b.value));
-    const outflow = t.spent + t.saved;
+    for (const b of buckets) b.value = sum(expenses.filter(e => inRange(e, { start: b.from, end: b.to })));
+    const maxB = Math.max(...buckets.map(b => b.value), 0);
+
+    const group = keyFn => { const m = new Map(); for (const e of expenses) { const key = keyFn(e); m.set(key, (m.get(key) || 0) + e.amount); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+    const byMethod = group(e => e.method || 'other');
+    const byAcc = group(e => e.accountId);
+    const shareList = rows => `<ul class="list">${rows.map(([label, v]) => `<li><div class="grow title">${label}</div><span class="small muted">${Math.round((v / f.spent) * 100)}%</span><span class="amt">${money(v)}</span></li>`).join('')}</ul>`;
 
     return `
       <div class="seg">${['week', 'month', 'year'].map(x => `<button data-kind="${x}" class="${x === k ? 'active' : ''}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
       <div class="period-nav"><button data-rep="-1" aria-label="Previous">‹</button><strong>${esc(r.label)}</strong><button data-rep="1" aria-label="Next">›</button></div>
       <div class="card">
         <div class="stats">
-          <div class="stat big"><div class="label">Total spent</div><div class="value">${money(t.spent)}</div>
-            ${change !== null ? `<div class="small ${change > 0 ? 'bad' : 'good'}">${pct(change)} vs previous ${k}</div>` : ''}</div>
-          <div class="stat"><div class="label">Moved to savings</div><div class="value">${money(t.saved)}</div></div>
-          <div class="stat"><div class="label">Invested</div><div class="value">${money(t.invested)}</div></div>
-          ${t.income ? `<div class="stat"><div class="label">Income</div><div class="value">${money(t.income)}</div></div>
-          <div class="stat"><div class="label">Saving rate</div><div class="value">${Math.round((t.saved / t.income) * 100)}%</div></div>` : ''}
+          ${stat('Income', money(f.income))}
+          ${stat('Spent', money(f.spent), change !== null ? `<div class="small ${change > 0 ? 'bad' : 'good'}">${pct(change)} vs previous ${k}</div>` : '')}
+          ${stat('Saved', money(f.saved), f.income ? `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}
         </div>
-        ${outflow > 0 ? `<div class="small muted" style="margin-top:10px">Spent vs saved</div>
-          <div class="bar" style="height:14px;display:flex"><div style="width:${(t.spent / outflow) * 100}%;background:var(--danger);border-radius:0"></div><div style="width:${(t.saved / outflow) * 100}%;background:var(--good);border-radius:0"></div></div>
-          <div class="row between small muted"><span>Spent ${Math.round((t.spent / outflow) * 100)}%</span><span>Saved ${Math.round((t.saved / outflow) * 100)}%</span></div>` : ''}
+        ${f.income > 0 ? `<div class="small muted" style="margin-top:10px">Income split</div>
+          <div class="bar" style="height:14px;display:flex"><div style="width:${Math.min(100, (f.spent / f.income) * 100)}%;background:var(--danger);border-radius:0"></div><div style="width:${Math.max(0, (f.saved / f.income) * 100)}%;background:var(--good);border-radius:0"></div></div>
+          <div class="row between small muted"><span>Spent ${Math.round((f.spent / f.income) * 100)}%</span><span>Saved ${Math.round((Math.max(0, f.saved) / f.income) * 100)}%</span></div>` : ''}
+        ${f.writeoff ? `<p class="small muted">Includes ${money(f.writeoff)} of loans written off.</p>` : ''}
       </div>
+      ${f.saved || f.committees || f.lending || f.invested ? `<div class="card"><h2>Where the savings went</h2>${savingsBreakdown(f)}</div>` : ''}
       <div class="card">
         <h2>Spending over time</h2>
-        <div class="chart">${buckets.map(b => `<div class="col" title="${esc(money(b.value))}"><div class="b ${b.value ? '' : 'zero'}" style="height:${(b.value / maxB) * 100}%"></div></div>`).join('')}</div>
+        <div class="chart">${buckets.map(b => `<div class="col" title="${esc(money(b.value))}"><div class="b ${b.value ? '' : 'zero'}" style="height:${maxB ? (b.value / maxB) * 100 : 0}%"></div></div>`).join('')}</div>
         <div class="chart-labels">${buckets.map(b => `<span>${esc(b.label)}</span>`).join('')}</div>
-        <div class="small muted" style="margin-top:6px">Highest: ${money(maxB === 1 && !buckets.some(b => b.value) ? 0 : maxB)}</div>
+        <div class="small muted" style="margin-top:6px">Highest: ${money(maxB)}</div>
       </div>
       <div class="card">
         <h2>Where the money went</h2>
         ${cats.length ? `<ul class="list">${cats.map(({ cat, amount }) => `
           <li><div class="emoji">${cat.emoji}</div>
             <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
-            <div class="row"><div class="bar grow"><div style="width:${(amount / t.spent) * 100}%;background:${esc(cat.color)}"></div></div>
-            <span class="small muted" style="width:40px;text-align:right">${Math.round((amount / t.spent) * 100)}%</span></div></div></li>`).join('')}</ul>`
+            <div class="row"><div class="bar grow"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div>
+            <span class="small muted" style="width:40px;text-align:right">${Math.round((amount / f.spent) * 100)}%</span></div></div></li>`).join('')}</ul>`
           : '<div class="empty">No expenses in this period.</div>'}
       </div>
-      ${db.accounts.length > 1 && t.spent ? `<div class="card">
-        <h2>Paid from</h2>
-        <ul class="list">${db.accounts.map(a => ({ a, v: items.filter(e => e.type === 'expense' && e.accountId === a.id).reduce((x, e) => x + e.amount, 0) })).filter(x => x.v).sort((x, y) => y.v - x.v).map(({ a, v }) => `
-          <li><div class="emoji">${a.emoji}</div><div class="grow title">${esc(a.name)}</div><span class="small muted">${Math.round((v / t.spent) * 100)}%</span><span class="amt">${money(v)}</span></li>`).join('')}</ul>
-      </div>` : ''}`;
+      ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [METHOD_LABEL[m] || m, v]))}</div>
+      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${accById(id).emoji} ${esc(accById(id).name)}`, v]))}</div>` : ''}`;
   },
 
   invest() {
-    const t = totals(db.entries);
-    const sums = db.investments.map(inv => ({ inv, s: investmentSummary(inv) }));
-    const totalIn = sums.reduce((a, x) => a + x.s.invested, 0);
-    const totalNow = sums.reduce((a, x) => a + x.s.current, 0);
-    const totalGain = totalNow - totalIn;
+    const r = periodRange('month', ui.savAnchor);
+    const f = flows(db.entries.filter(e => inRange(e, r)));
+    const lend = lendingOutstanding(), com = committeesNet(), inv = investmentsValue(), acc = totalInAccounts();
+    const people = db.people.map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
+    const coms = db.committees.map(c => ({ c, s: committeeSummary(c) }));
+    const invs = db.investments.map(i => ({ i, s: investmentSummary(i) }));
+    const totalIn = sum(invs, x => x.s.invested), totalGain = inv - totalIn;
     return `
       <div class="card">
-        <h2>Savings</h2>
-        <div class="stats">
-          <div class="stat big"><div class="label">Savings balance (not yet invested)</div><div class="value">${money(savingsBalance())}</div></div>
-          ${db.settings.openingSavings ? `<div class="stat"><div class="label">Starting savings</div><div class="value">${money(db.settings.openingSavings)}</div></div>` : ''}
-          <div class="stat"><div class="label">Total moved to savings</div><div class="value">${money(t.saved)}</div></div>
-          <div class="stat"><div class="label">Used from savings</div><div class="value">${money(t.withdrawn)}</div></div>
-        </div>
-        <div class="btn-row"><button class="btn secondary" data-add="saving">+ To savings</button><button class="btn secondary" data-add="withdraw">Use savings</button></div>
+        <h2>What you own</h2>
+        ${stat('Net worth', money(acc + lend + com + inv), '', 'big solo')}
+        <ul class="list">
+          <li><div class="grow">In your accounts</div><span class="amt">${money(acc)}</span></li>
+          <li><div class="grow">Lent out (to get back)</div><span class="amt">${money(lend)}</span></li>
+          <li><div class="grow">Committees ${com < 0 ? '<span class="small muted">(still to pay)</span>' : ''}</div><span class="amt ${com < 0 ? 'bad' : ''}">${money(com)}</span></li>
+          <li><div class="grow">Investments (current value)</div><span class="amt">${money(inv)}</span></li>
+        </ul>
       </div>
       <div class="card">
+        <div class="period-nav" style="margin-top:0"><button data-sav="-1" aria-label="Previous month">‹</button><strong>Saved in ${esc(r.label)}</strong><button data-sav="1" aria-label="Next month">›</button></div>
+        <div class="stats">${stat('Income', money(f.income))}${stat('Spent', money(f.spent))}${stat('Saved', money(f.saved), f.writeoff ? `<div class="small muted">after ${money(f.writeoff)} written off</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}</div>
+        ${savingsBreakdown(f)}
+      </div>
+
+      <div class="card">
+        <h2>Lending</h2>
+        ${people.length ? `<ul class="list">${people.map(({ p, s }) => `
+          <li class="tap" data-person="${esc(p.id)}"><div class="emoji">🤝</div>
+            <div class="grow"><div class="title">${esc(p.name)}</div><div class="small muted">Lent ${money(s.lent)} · returned ${money(s.returned)}</div></div>
+            <div class="right"><div class="amt">${money(s.outstanding)}</div><div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div></div></li>`).join('')}</ul>`
+          : '<div class="empty">No one owes you money.</div>'}
+        <div class="btn-row"><button class="btn secondary" data-new="lend">+ Lend money</button>${people.length ? '<button class="btn secondary" data-new="repay">Money returned</button>' : ''}</div>
+      </div>
+
+      <div class="card">
+        <h2>Committees</h2>
+        ${coms.length ? `<ul class="list">${coms.map(({ c, s }) => `
+          <li class="tap" data-com="${esc(c.id)}"><div class="emoji">🗓️</div>
+            <div class="grow"><div class="title">${esc(c.name)}</div><div class="small muted">${s.paidCount}/${c.months} paid · ${s.left} left · ${money(c.installment)}/month</div>
+              <span class="badge ${s.cls}">${esc(s.status)}</span></div>
+            <div class="right"><div class="amt ${s.net < 0 ? 'bad' : ''}">${money(s.net)}</div></div></li>`).join('')}</ul>`
+          : '<div class="empty">No committees yet.</div>'}
+        <div class="btn-row"><button class="btn secondary" data-newcom>+ New committee</button>${coms.length ? '<button class="btn secondary" data-new="cpay">Pay installment</button>' : ''}</div>
+      </div>
+
+      <div class="card">
         <h2>Investments</h2>
-        ${db.investments.length ? `
+        ${invs.length ? `
           <div class="stats" style="margin-bottom:8px">
-            <div class="stat"><div class="label">Put in</div><div class="value">${money(totalIn)}</div></div>
-            <div class="stat"><div class="label">Worth now</div><div class="value">${money(totalNow)}</div>
-              <div class="small ${totalGain > 0 ? 'good' : totalGain < 0 ? 'bad' : 'muted'}">${totalGain >= 0 ? '+' : ''}${money(totalGain)}${totalIn ? ' (' + pct((totalGain / totalIn) * 100) + ')' : ''}</div></div>
+            ${stat('Put in', money(totalIn))}
+            ${stat('Worth now', money(inv), `<div class="small ${totalGain > 0 ? 'good' : totalGain < 0 ? 'bad' : 'muted'}">${totalGain >= 0 ? '+' : ''}${money(totalGain)}${totalIn ? ' (' + pct((totalGain / totalIn) * 100) + ')' : ''}</div>`)}
           </div>
-          <ul class="list">${sums.map(({ inv, s }) => `
-            <li class="tap" data-inv="${esc(inv.id)}">
-              <div class="emoji">📈</div>
-              <div class="grow"><div class="title">${esc(inv.name)}</div>
-                <div class="small muted">${esc(inv.kind)} · put in ${money(s.invested)}</div></div>
+          <ul class="list">${invs.map(({ i, s }) => `
+            <li class="tap" data-inv="${esc(i.id)}"><div class="emoji">📈</div>
+              <div class="grow"><div class="title">${esc(i.name)}</div><div class="small muted">${esc(i.kind)} · put in ${money(s.invested)}</div></div>
               <div class="right"><div class="amt">${money(s.current)}</div>
-                <span class="badge ${s.status}">${STATUS_LABEL[s.status]}${s.status !== 'new' && s.invested ? ' ' + pct(s.ret) : ''}</span></div>
-            </li>`).join('')}</ul>`
-          : '<div class="empty">No investments yet. Add one, then move savings into it.</div>'}
-        <div class="btn-row"><button class="btn" data-newinv>+ New investment</button>${db.investments.length ? '<button class="btn secondary" data-add="invest">Invest savings</button>' : ''}</div>
-        <p class="small muted">Update each investment's current value from time to time. It shows as <b>Growing</b> above +1%, <b>Losing</b> below −1%, and <b>Stagnant</b> in between.</p>
+                <span class="badge ${s.status}">${STATUS_LABEL[s.status]}${s.status !== 'new' && s.invested ? ' ' + pct(s.ret) : ''}</span></div></li>`).join('')}</ul>`
+          : '<div class="empty">No investments yet.</div>'}
+        <div class="btn-row"><button class="btn secondary" data-newinv>+ New investment</button>${invs.length ? '<button class="btn secondary" data-new="invest">Invest more</button>' : ''}</div>
+        <p class="small muted">Update each investment's value from time to time. It shows <b>Growing</b> above +1%, <b>Losing</b> below −1%, and <b>Stagnant</b> in between.</p>
       </div>`;
   },
 
   settings() {
     return `
       <div class="card">
-        <h2>Accounts <span class="sub">(where your money is)</span></h2>
+        <h2>Accounts</h2>
         <ul class="list">${db.accounts.map(a => `
           <li class="tap" data-acct="${esc(a.id)}"><div class="emoji">${a.emoji}</div>
-            <div class="grow"><div class="title">${esc(a.name)}</div><div class="small muted">Starting balance ${money(a.opening || 0)}</div></div>
+            <div class="grow"><div class="title">${esc(a.name)}${a.closed ? ' <span class="small muted">(closed)</span>' : ''}</div><div class="small muted">${a.kind === 'cash' ? 'Cash' : 'Bank'} · starting balance ${money(a.opening || 0)}</div></div>
             <span class="amt">${money(accountBalance(a.id))}</span><span class="muted">›</span></li>`).join('')}</ul>
-        <div class="row between small" style="margin-top:6px"><span class="muted">Starting savings</span><span>${money(db.settings.openingSavings || 0)}</span></div>
-        <div class="row between small"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
-        <div class="btn-row"><button class="btn secondary" data-opening>Starting balances</button><button class="btn secondary" data-newacct>+ Add account</button></div>
+        <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
+        <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Setup again</button></div>
       </div>
       <div class="card">
-        <h2>Categories</h2>
+        <h2>Expense categories</h2>
         <ul class="list">${db.categories.map(c => `
           <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${c.emoji}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
         <button class="btn secondary" data-newcat style="margin-top:8px">+ Add category</button>
@@ -428,16 +577,18 @@ const VIEWS = {
         <h2>Danger zone</h2>
         <button class="btn danger" data-wipe>Delete all data</button>
       </div>
-      <p class="small muted" style="text-align:center">Expense Manager · v1</p>`;
+      <p class="small muted" style="text-align:center">Expense Manager · v2</p>`;
   },
 };
 
-/* ---------------- Sheets (forms) ---------------- */
+/* ---------------- Sheets ---------------- */
 
 function openSheet(html, onMount) {
   const s = $('#sheet');
+  s.onclick = null; s.onsubmit = null; s.oninput = null;
   s.innerHTML = html;
   s.hidden = false; $('#sheet-backdrop').hidden = false;
+  s.scrollTop = 0;
   document.body.style.overflow = 'hidden';
   onMount && onMount(s);
 }
@@ -446,47 +597,82 @@ function closeSheet() {
   $('#sheet').innerHTML = '';
   document.body.style.overflow = '';
 }
+const chipRow = (field, items, selected) => `<div class="chips">${items.map(x => `<button type="button" class="chip ${x.id === selected ? 'active' : ''}" data-set="${field}" data-v="${esc(x.id)}">${x.emoji ? x.emoji + ' ' : ''}${esc(x.name)}</button>`).join('')}</div>`;
 
-function parseAmount(v) {
-  const n = Number(String(v).replace(/[,\s]/g, ''));
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+/* ----- Add / edit an entry ----- */
+
+function defaultAccountId() {
+  const open = openAccounts();
+  if (open.some(a => a.id === db.settings.lastAccount)) return db.settings.lastAccount;
+  return (open.find(a => a.kind === 'bank') || open[0] || db.accounts[0]).id;
 }
+const actionsFor = (acc, dir) => ACTIONS.filter(a => a.dir === dir && (!a.kinds || a.kinds.includes(acc.kind)));
 
-function entryForm(existing, presetType, presetInvestment) {
-  const e = existing ? { ...existing } : { type: presetType || 'expense', amount: '', date: today(), categoryId: db.categories[0]?.id, investmentId: presetInvestment || db.investments[0]?.id, note: '' };
-  let accId = e.accountId || defaultAccount();
-  let fromId = e.fromAccountId || db.accounts[0].id;
-  let toId = e.toAccountId || (db.accounts.find(a => a.id !== fromId) || db.accounts[0]).id;
-  const accChips = (attr, sel) => `<div class="chips">${db.accounts.map(a => `<button type="button" class="chip ${a.id === sel ? 'active' : ''}" data-${attr}="${esc(a.id)}">${a.emoji} ${esc(a.name)}</button>`).join('')}</div>`;
-  const ACC_LABEL = { expense: 'Paid from', income: 'Received in', saving: 'Taken from', withdraw: 'Put into' };
-  let type = e.type;
-  let catId = e.categoryId || db.categories[0]?.id;
+function entryForm(existing, preset = {}) {
+  const st = existing
+    ? { ...existing, dir: actionById(existing.action)?.dir || (delta(existing, existing.accountId) >= 0 ? 'in' : 'out'), amount: String(existing.amount) }
+    : { accountId: defaultAccountId(), dir: 'out', action: null, amount: '', date: today(), note: '', categoryId: db.categories[0]?.id, ...preset };
+  if (!existing && preset.action) st.dir = actionById(preset.action).dir;
+  if (existing && existing.type === 'writeoff') return writeoffEdit(existing);
+
+  const fixAction = () => {
+    const acc = accById(st.accountId);
+    const list = actionsFor(acc, st.dir);
+    if (!list.some(a => a.id === st.action)) st.action = list[0]?.id;
+  };
+  fixAction();
 
   const draw = s => {
+    const acc = accById(st.accountId);
+    const act = actionById(st.action);
+    const accList = db.accounts.filter(a => !a.closed || a.id === st.accountId);
+    const cashAccs = db.accounts.filter(a => a.kind === 'cash' && a.id !== st.accountId && (!a.closed || a.id === st.toAccountId));
+    const otherAccs = db.accounts.filter(a => a.id !== st.accountId && (!a.closed || a.id === st.toAccountId));
+    if (act.needs === 'cashAccount' && !cashAccs.some(a => a.id === st.toAccountId)) st.toAccountId = cashAccs[0]?.id;
+    if (act.needs === 'toAccount' && !otherAccs.some(a => a.id === st.toAccountId)) st.toAccountId = otherAccs[0]?.id;
+    if (act.needs === 'committee' && !db.committees.some(c => c.id === st.committeeId)) st.committeeId = db.committees[0]?.id;
+    if (act.needs === 'investment' && !db.investments.some(i => i.id === st.investmentId)) st.investmentId = db.investments[0]?.id;
+    if (act.needs === 'person' && !st.newPerson && !db.people.some(p => p.id === st.personId)) st.personId = db.people[0]?.id;
+
+    let extra = '';
+    if (act.needs === 'category') extra = `<div class="field"><label>What was it for?</label>${chipRow('categoryId', db.categories, st.categoryId)}</div>`;
+    else if (act.needs === 'cashAccount') extra = cashAccs.length
+      ? (cashAccs.length > 1 ? `<div class="field"><label>Cash goes to</label>${chipRow('toAccountId', cashAccs, st.toAccountId)}</div>` : '') + `<p class="hint">The same amount is added to ${esc(accById(st.toAccountId).name)} automatically. Not counted as spending.</p>`
+      : '<p class="hint bad">Add a cash account in Settings first.</p>';
+    else if (act.needs === 'toAccount') extra = otherAccs.length
+      ? `<div class="field"><label>To account</label>${chipRow('toAccountId', otherAccs, st.toAccountId)}</div><p class="hint">Moving your own money. Not counted as income or spending.</p>`
+      : '<p class="hint bad">Add another account in Settings first.</p>';
+    else if (act.needs === 'person') extra = `<div class="field"><label>${st.action === 'lend' ? 'Lent to' : 'Returned by'}</label>
+        ${db.people.length ? chipRow('personId', db.people.map(p => ({ id: p.id, name: p.name })), st.newPerson ? null : st.personId) : ''}
+        ${st.action === 'lend' ? (st.newPerson || !db.people.length
+          ? `<input id="f-newperson" placeholder="Name of the person" maxlength="40" value="${esc(st.newPersonName || '')}" style="margin-top:8px">`
+          : '<button type="button" class="chip" data-newperson style="margin-top:8px">+ Someone new</button>') : (db.people.length ? '' : '<p class="hint bad">You have not lent money to anyone yet.</p>')}</div>
+        <p class="hint">${st.action === 'lend' ? 'Counts as part of your savings, since you expect it back.' : 'Lowers what they owe you. Not counted as income.'}</p>`;
+    else if (act.needs === 'committee') extra = db.committees.length
+      ? `<div class="field"><label>Committee</label>${chipRow('committeeId', db.committees, st.committeeId)}</div>`
+        + (st.committeeId && !existing && !st.amount ? '' : '')
+        + `<p class="hint">${st.action === 'cpay' ? 'Before your payout this counts as savings; after it, it pays back what you received.' : 'Not income: it is your own committee money coming back.'}</p>`
+      : '<p class="hint bad">Create the committee first on the Savings tab.</p>';
+    else if (act.needs === 'investment') extra = db.investments.length
+      ? `<div class="field"><label>Investment</label>${chipRow('investmentId', db.investments, st.investmentId)}</div>`
+      : '<p class="hint bad">Create the investment first on the Savings tab.</p>';
+    else if (act.type === 'income') extra = '<p class="hint">Counts as income.</p>';
+
     s.innerHTML = `
       <h3>${existing ? 'Edit entry' : 'New entry'}</h3>
+      <form autocomplete="off">
+      <div class="field"><input class="amount-input" id="f-amount" inputmode="decimal" placeholder="Rs 0" value="${esc(st.amount)}" aria-label="Amount in PKR"></div>
+      <div class="field"><label>Account</label>${chipRow('accountId', accList, st.accountId)}</div>
       <div class="seg" style="margin-bottom:12px">
-        ${MAIN_TYPES.map(x => `<button type="button" data-type="${x}" class="${type === x ? 'active' : ''}">${ENTRY_TYPES[x].short}</button>`).join('')}
-        <button type="button" data-type="more" class="${MORE_TYPES.includes(type) ? 'active' : ''}">Savings…</button>
+        <button type="button" data-set="dir" data-v="out" class="${st.dir === 'out' ? 'active' : ''}">Money out</button>
+        <button type="button" data-set="dir" data-v="in" class="${st.dir === 'in' ? 'active' : ''}">Money in</button>
       </div>
-      ${MORE_TYPES.includes(type) ? `<div class="seg" style="margin:-4px 0 12px">
-        ${MORE_TYPES.map(x => `<button type="button" data-type="${x}" class="${type === x ? 'active' : ''}">${ENTRY_TYPES[x].short}</button>`).join('')}</div>` : ''}
-      <form id="entry-form" autocomplete="off">
-        <div class="field"><input class="amount-input" id="f-amount" inputmode="decimal" placeholder="Rs 0" value="${esc(e.amount)}" aria-label="Amount in PKR" required></div>
-        ${type === 'expense' ? `<div class="field"><label>Category</label><div class="chips">
-          ${db.categories.map(c => `<button type="button" class="chip ${c.id === catId ? 'active' : ''}" data-chip="${esc(c.id)}">${c.emoji} ${esc(c.name)}</button>`).join('')}</div></div>` : ''}
-        ${ACCOUNT_TYPES.includes(type) && db.accounts.length > 1 ? `<div class="field"><label>${ACC_LABEL[type]}</label>${accChips('acc', accId)}</div>` : ''}
-        ${type === 'transfer' ? `<div class="field"><label>From</label>${accChips('from', fromId)}</div>
-          <div class="field"><label>To</label>${accChips('to', toId)}</div>
-          <p class="hint">Moving your own money between accounts, e.g. an ATM withdrawal is Bank → Cash. Not counted as spending.</p>` : ''}
-        ${type === 'saving' ? '<p class="hint">Money you set aside this period. It is not counted as spending.</p>' : ''}
-        ${type === 'withdraw' ? '<p class="hint">Money taken out of savings to spend. It lowers your savings balance.</p>' : ''}
-        ${type === 'invest' ? (db.investments.length ? `<div class="field"><label>Investment</label><select id="f-inv">
-          ${db.investments.map(i => `<option value="${esc(i.id)}" ${i.id === e.investmentId ? 'selected' : ''}>${esc(i.name)}</option>`).join('')}</select></div>
-          <p class="hint">Moves money from your savings balance into this investment.</p>`
-          : '<p class="hint">Add an investment first on the Savings tab.</p>') : ''}
-        <div class="field"><label for="f-date">Date</label><input type="date" id="f-date" value="${esc(e.date)}" required></div>
-        <div class="field"><label for="f-note">Note (optional)</label><input id="f-note" value="${esc(e.note)}" placeholder="e.g. Imtiaz weekly shopping" maxlength="120"></div>
+      <div class="field"><label>${st.dir === 'out' ? 'Money going out as' : 'Money coming in as'}</label>${chipRow('action', actionsFor(acc, st.dir).map(a => ({ id: a.id, name: a.label, emoji: a.emoji })), st.action)}</div>
+        ${extra}
+        <div class="row">
+          <div class="field grow"><label for="f-date">Date</label><input type="date" id="f-date" value="${esc(st.date)}"></div>
+        </div>
+        <div class="field"><label for="f-note">Note (optional)</label><input id="f-note" value="${esc(st.note)}" placeholder="${act.method === 'transfer' ? 'e.g. school fee, paid to whom' : 'e.g. Imtiaz weekly shopping'}" maxlength="120"></div>
         <button class="btn" type="submit">${existing ? 'Save changes' : 'Add'}</button>
         <div class="btn-row">
           ${existing ? '<button type="button" class="btn danger" data-del>Delete</button>' : ''}
@@ -495,149 +681,189 @@ function entryForm(existing, presetType, presetInvestment) {
       </form>`;
   };
 
+  const capture = s => {
+    st.amount = s.querySelector('#f-amount')?.value ?? st.amount;
+    st.date = s.querySelector('#f-date')?.value || st.date;
+    st.note = s.querySelector('#f-note')?.value ?? st.note;
+    const np = s.querySelector('#f-newperson'); if (np) st.newPersonName = np.value;
+  };
+
   openSheet('', s => {
     draw(s);
-    const amt = () => s.querySelector('#f-amount');
-    if (!existing) setTimeout(() => amt()?.focus(), 50);
-
+    if (!existing) setTimeout(() => s.querySelector('#f-amount')?.focus(), 50);
     s.onclick = ev => {
       const b = ev.target.closest('button');
       if (!b) return;
-      if (b.dataset.type) {
-        const keep = { amount: amt().value, date: s.querySelector('#f-date').value, note: s.querySelector('#f-note').value };
-        if (b.dataset.type === 'more') { if (!MORE_TYPES.includes(type)) type = 'saving'; }
-        else type = b.dataset.type;
-        Object.assign(e, keep);
+      if (b.dataset.set) {
+        capture(s);
+        st[b.dataset.set] = b.dataset.v;
+        if (b.dataset.set === 'personId') st.newPerson = false;
+        if (b.dataset.set === 'accountId' || b.dataset.set === 'dir') fixAction();
         draw(s);
-      } else if (b.dataset.acc || b.dataset.from || b.dataset.to) {
-        const [attr, val] = b.dataset.acc ? ['acc', b.dataset.acc] : b.dataset.from ? ['from', b.dataset.from] : ['to', b.dataset.to];
-        if (attr === 'acc') accId = val; else if (attr === 'from') fromId = val; else toId = val;
-        s.querySelectorAll(`[data-${attr}]`).forEach(c => c.classList.toggle('active', c.dataset[attr] === val));
-      } else if (b.dataset.chip) {
-        catId = b.dataset.chip;
-        s.querySelectorAll('[data-chip]').forEach(c => c.classList.toggle('active', c.dataset.chip === catId));
-      } else if ('del' in b.dataset) {
-        if (confirm('Delete this entry?')) {
-          db.entries = db.entries.filter(x => x.id !== existing.id);
-          persist(); closeSheet(); render(); toast('Entry deleted');
-        }
+      } else if ('newperson' in b.dataset) { capture(s); st.newPerson = true; draw(s); s.querySelector('#f-newperson')?.focus(); }
+      else if ('del' in b.dataset) {
+        if (confirm('Delete this entry?')) { db.entries = db.entries.filter(x => x.id !== existing.id); persist(); closeSheet(); render(); toast('Entry deleted'); }
       } else if ('close' in b.dataset) closeSheet();
     };
     s.onsubmit = ev => {
       ev.preventDefault();
-      const amount = parseAmount(amt().value);
-      if (!amount) { toast('Enter an amount'); amt().focus(); return; }
-      const date = s.querySelector('#f-date').value || today();
+      capture(s);
+      const act = actionById(st.action);
+      const amount = parseAmount(st.amount);
+      if (!amount) { toast('Enter an amount'); s.querySelector('#f-amount').focus(); return; }
       const rec = {
-        id: existing?.id || uid(), type, amount, date,
-        note: s.querySelector('#f-note').value.trim(),
-        createdAt: existing?.createdAt || new Date().toISOString(),
+        id: existing?.id || uid(), type: act.type, action: act.id, amount, date: st.date || today(),
+        note: (st.note || '').trim(), accountId: st.accountId,
+        createdAt: existing?.createdAt || new Date().toISOString(), origin: existing?.origin || 'manual',
       };
-      if (type === 'expense') rec.categoryId = catId;
-      if (ACCOUNT_TYPES.includes(type)) { rec.accountId = accId; db.settings.lastAccount = accId; }
-      if (type === 'transfer') {
-        if (db.accounts.length < 2) { toast('Add a second account in Settings first'); return; }
-        if (fromId === toId) { toast('Choose two different accounts'); return; }
-        Object.assign(rec, { fromAccountId: fromId, toAccountId: toId });
+      if (existing?.ref) rec.ref = existing.ref;
+      if (act.source) rec.source = act.source;
+      if (act.method) rec.method = act.method;
+      if (act.needs === 'category') rec.categoryId = st.categoryId;
+      if (act.needs === 'cashAccount' || act.needs === 'toAccount') {
+        if (!st.toAccountId || st.toAccountId === st.accountId) { toast('Choose the account the money goes to'); return; }
+        rec.toAccountId = st.toAccountId;
       }
-      if (type === 'invest') {
-        const sel = s.querySelector('#f-inv');
-        if (!sel) { toast('Add an investment first'); return; }
-        rec.investmentId = sel.value;
+      if (act.needs === 'person') {
+        if (st.newPerson || !db.people.length) {
+          const name = (st.newPersonName || '').trim();
+          if (!name) { toast("Enter the person's name"); return; }
+          let p = db.people.find(x => x.name.toLowerCase() === name.toLowerCase());
+          if (!p) { p = { id: uid(), name }; db.people.push(p); }
+          rec.personId = p.id;
+        } else rec.personId = st.personId;
+        if (!rec.personId) { toast('Choose a person'); return; }
       }
+      if (act.needs === 'committee') { if (!st.committeeId) { toast('Create the committee first'); return; } rec.committeeId = st.committeeId; }
+      if (act.needs === 'investment') { if (!st.investmentId) { toast('Create the investment first'); return; } rec.investmentId = st.investmentId; }
       if (existing) db.entries = db.entries.map(x => (x.id === existing.id ? rec : x));
       else db.entries.push(rec);
+      db.settings.lastAccount = st.accountId;
       persist(); closeSheet(); render();
-      toast(existing ? 'Saved' : `${ENTRY_TYPES[type].short} added: ${money(amount)}`);
+      toast(existing ? 'Saved' : `${act.label}: ${money(amount)}`);
     };
   });
 }
 
-function investmentForm(existing) {
+function writeoffEdit(e) {
   openSheet(`
-    <h3>${existing ? 'Edit investment' : 'New investment'}</h3>
-    <form id="inv-form">
-      <div class="field"><label for="i-name">Name</label><input id="i-name" required maxlength="60" value="${esc(existing?.name)}" placeholder="e.g. Meezan mutual fund"></div>
-      <div class="field"><label for="i-kind">Type</label><select id="i-kind">${INVESTMENT_KINDS.map(k => `<option ${existing?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-      ${existing ? '' : `<div class="field"><label for="i-amt">Amount moved from savings now (optional)</label><input id="i-amt" inputmode="decimal" placeholder="Rs 0"></div>`}
-      <button class="btn" type="submit">${existing ? 'Save' : 'Add investment'}</button>
-      <div class="btn-row"><button type="button" class="btn secondary" data-close>Cancel</button></div>
-    </form>`, s => {
-    s.onclick = ev => { if (ev.target.closest('[data-close]')) closeSheet(); };
+    <h3>Written-off loan</h3>
+    <p>${esc(personById(e.personId).name)} · ${money(e.amount)} · ${esc(prettyDate(e.date))}</p>
+    <p class="hint">Deleting this puts the amount back into what they owe you.</p>
+    <div class="btn-row"><button class="btn danger" data-del>Delete</button><button class="btn secondary" data-close>Close</button></div>`, s => {
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if ('close' in b.dataset) closeSheet();
+      else if ('del' in b.dataset) { db.entries = db.entries.filter(x => x.id !== e.id); persist(); closeSheet(); render(); toast('Deleted'); }
+    };
+  });
+}
+
+/* ----- First-run setup: real bank accounts and cash ----- */
+
+function setupForm(firstRun) {
+  const rows = db.accounts.filter(a => !a.closed).map(a => ({ id: a.id, name: a.name, kind: a.kind, opening: a.opening || '' }));
+  if (!rows.some(r => r.kind === 'bank')) rows.unshift({ name: '', kind: 'bank', opening: '' });
+  let date = db.settings.openingDate || today();
+  const draw = s => {
+    s.innerHTML = `
+      <h3>${firstRun ? 'Welcome! Add your accounts' : 'Your accounts and starting balances'}</h3>
+      <p class="hint" style="margin-top:0">Add each real bank account with the balance it has today, and the cash you have in hand. Every entry after this keeps these balances up to date.</p>
+      <form autocomplete="off">
+        ${rows.map((r, i) => `
+          <div class="row" style="align-items:flex-end">
+            <div class="field grow"><label>${r.kind === 'cash' ? '💵 Cash' : '🏦 Bank account ' + (rows.slice(0, i + 1).filter(x => x.kind === 'bank').length)}</label>
+              <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'Cash in hand' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
+            <div class="field" style="width:38%"><label>Balance today</label><input data-i="${i}" data-k="opening" inputmode="decimal" placeholder="Rs 0" value="${esc(r.opening)}"></div>
+            ${r.kind === 'bank' && !r.id && rows.filter(x => x.kind === 'bank').length > 1 ? `<button type="button" class="btn small danger" data-rm="${i}" style="margin-bottom:12px" aria-label="Remove">✕</button>` : ''}
+          </div>`).join('')}
+        <button type="button" class="btn secondary" data-addbank style="margin-bottom:12px">+ Add another bank account</button>
+        <div class="field"><label for="s-date">Balances are as of</label><input type="date" id="s-date" value="${esc(date)}"></div>
+        <button class="btn" type="submit">Save</button>
+        <div class="btn-row"><button type="button" class="btn secondary" data-close>${firstRun ? 'Skip for now' : 'Cancel'}</button></div>
+      </form>`;
+  };
+  const capture = s => {
+    s.querySelectorAll('[data-i]').forEach(inp => { rows[+inp.dataset.i][inp.dataset.k] = inp.value; });
+    date = s.querySelector('#s-date')?.value || date;
+  };
+  openSheet('', s => {
+    draw(s);
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if ('addbank' in b.dataset) { capture(s); const at = rows.findIndex(r => r.kind === 'cash'); rows.splice(at < 0 ? rows.length : at, 0, { name: '', kind: 'bank', opening: '' }); draw(s); }
+      else if (b.dataset.rm) { capture(s); rows.splice(+b.dataset.rm, 1); draw(s); }
+      else if ('close' in b.dataset) { if (firstRun) { db.settings.setupDone = true; persist(); } closeSheet(); render(); }
+    };
     s.onsubmit = ev => {
       ev.preventDefault();
-      const name = s.querySelector('#i-name').value.trim();
-      if (!name) return;
-      const kind = s.querySelector('#i-kind').value;
-      if (existing) Object.assign(existing, { name, kind });
-      else {
-        const inv = { id: uid(), name, kind, createdAt: new Date().toISOString() };
-        db.investments.push(inv);
-        const amount = parseAmount(s.querySelector('#i-amt').value);
-        if (amount) db.entries.push({ id: uid(), type: 'invest', amount, date: today(), investmentId: inv.id, note: '', createdAt: new Date().toISOString() });
+      capture(s);
+      const keep = rows.filter(r => r.id || String(r.name).trim() || String(r.opening).trim());
+      for (const r of keep) {
+        r.opening = parseSigned(r.opening);
+        if (r.opening === null) { toast('Check the balances'); return; }
+        r.name = String(r.name).trim() || (r.kind === 'cash' ? 'Cash in hand' : '');
+        if (!r.name) { toast('Give each bank account a name'); return; }
       }
-      persist(); closeSheet(); render(); toast('Saved');
+      for (const r of keep) {
+        const a = r.id && db.accounts.find(x => x.id === r.id);
+        if (a) Object.assign(a, { name: r.name, opening: r.opening });
+        else db.accounts.push({ id: uid(), name: r.name, kind: r.kind, emoji: r.kind === 'cash' ? '💵' : '🏦', opening: r.opening });
+      }
+      db.accounts.sort((x, y) => (x.kind === 'cash') - (y.kind === 'cash')); // banks first, then cash
+      Object.assign(db.settings, { openingDate: date, setupDone: true });
+      persist(); closeSheet(); render(); toast('Accounts saved');
     };
   });
 }
 
-function investmentDetail(id) {
-  const inv = db.investments.find(i => i.id === id);
-  if (!inv) return;
-  const s = investmentSummary(inv);
-  const contributions = db.entries.filter(e => e.type === 'invest' && e.investmentId === id).sort((a, b) => b.date.localeCompare(a.date));
-  const history = [
-    ...contributions.map(e => ({ date: e.date, html: `<span>Put in</span><span class="amt">${money(e.amount)}</span>`, key: 'e' + e.id })),
-    ...s.vals.map(v => ({ date: v.date, html: `<span>Value updated</span><span class="amt">${money(v.value)}</span>`, key: 'v' + v.id, vid: v.id })),
-  ].sort((a, b) => b.date.localeCompare(a.date));
+/* ----- Account, category, committee, investment, person sheets ----- */
 
+function accountForm(existing) {
+  const used = existing ? db.entries.some(e => e.accountId === existing.id || e.toAccountId === existing.id) : false;
+  let kind = existing?.kind || 'bank';
   openSheet(`
-    <div class="row between"><h3 style="margin:0">${esc(inv.name)}</h3><span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span></div>
-    <p class="small muted">${esc(inv.kind)}</p>
-    <div class="stats">
-      <div class="stat"><div class="label">Put in</div><div class="value">${money(s.invested)}</div></div>
-      <div class="stat"><div class="label">Worth now</div><div class="value">${money(s.current)}</div></div>
-      <div class="stat"><div class="label">Gain / loss</div><div class="value ${s.gain > 0 ? 'good' : s.gain < 0 ? 'bad' : ''}">${s.gain >= 0 ? '+' : ''}${money(s.gain)}</div></div>
-      <div class="stat"><div class="label">Return</div><div class="value ${s.ret > 0 ? 'good' : s.ret < 0 ? 'bad' : ''}">${s.invested ? pct(s.ret) : '–'}</div>
-        ${s.lastChange !== null ? `<div class="small muted">${pct(s.lastChange)} since last update</div>` : ''}</div>
-    </div>
-    <form id="val-form" style="margin-top:14px">
-      <div class="row" style="align-items:flex-end">
-        <div class="field grow" style="margin:0"><label for="v-amt">Current value today</label><input id="v-amt" inputmode="decimal" placeholder="Rs 0"></div>
-        <div class="field" style="margin:0;width:42%"><label for="v-date">As of</label><input type="date" id="v-date" value="${today()}"></div>
+    <h3>${existing ? 'Edit account' : 'New account'}</h3>
+    <form autocomplete="off">
+      <div class="seg" style="margin-bottom:12px">
+        <button type="button" data-kind="bank" class="${kind === 'bank' ? 'active' : ''}" ${used ? 'disabled' : ''}>🏦 Bank</button>
+        <button type="button" data-kind="cash" class="${kind === 'cash' ? 'active' : ''}" ${used ? 'disabled' : ''}>💵 Cash</button>
       </div>
-      <button class="btn" type="submit" style="margin-top:10px">Update value</button>
-    </form>
-    <div class="btn-row"><button class="btn secondary" data-addto>+ Put in more</button><button class="btn secondary" data-editinv>Rename</button></div>
-    <h3 style="margin-top:16px">History</h3>
-    ${history.length ? `<ul class="list">${history.map(h => `<li><div class="small muted" style="width:56px">${esc(shortDate(h.date))}</div><div class="grow row between">${h.html}</div>
-      ${h.vid ? `<button class="btn small danger" data-delval="${esc(h.vid)}" aria-label="Remove value">✕</button>` : ''}</li>`).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}
-    <div class="btn-row"><button class="btn danger" data-delinv>Delete investment</button><button class="btn secondary" data-close>Close</button></div>
-  `, el => {
-    el.onclick = ev => {
-      const b = ev.target.closest('button');
-      if (!b) return;
-      if ('close' in b.dataset) closeSheet();
-      else if ('addto' in b.dataset) entryForm(null, 'invest', id);
-      else if ('editinv' in b.dataset) investmentForm(inv);
-      else if (b.dataset.delval) {
-        db.valuations = db.valuations.filter(v => v.id !== b.dataset.delval);
-        persist(); render(); investmentDetail(id);
-      } else if ('delinv' in b.dataset) {
-        if (confirm(`Delete "${inv.name}"? Money put into it will return to your savings balance.`)) {
-          db.investments = db.investments.filter(i => i.id !== id);
-          db.valuations = db.valuations.filter(v => v.investmentId !== id);
-          db.entries = db.entries.filter(e => !(e.type === 'invest' && e.investmentId === id));
-          persist(); closeSheet(); render(); toast('Investment deleted');
-        }
+      <div class="row">
+        <div class="field" style="width:80px"><label for="a-emoji">Icon</label><input id="a-emoji" maxlength="4" value="${esc(existing?.emoji || '🏦')}" style="text-align:center"></div>
+        <div class="field grow"><label for="a-name">Name</label><input id="a-name" required maxlength="30" value="${esc(existing?.name)}" placeholder="e.g. Allied Bank"></div>
+      </div>
+      <div class="field"><label for="a-open">Starting balance</label><input id="a-open" inputmode="decimal" placeholder="Rs 0" value="${existing?.opening || ''}"></div>
+      <div class="field"><label for="a-num">Last 4 digits of account (optional)</label><input id="a-num" inputmode="numeric" maxlength="4" value="${esc(existing?.number || '')}" placeholder="Helps match bank SMS later"></div>
+      ${existing ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="a-closed" ${existing.closed ? 'checked' : ''}> Account is closed (hide it when adding entries)</label>` : ''}
+      <button class="btn" type="submit">Save</button>
+      <div class="btn-row">
+        ${existing && !used ? '<button type="button" class="btn danger" data-delacct>Delete</button>' : ''}
+        <button type="button" class="btn secondary" data-close>Cancel</button>
+      </div>
+      ${used ? '<p class="small muted">This account has entries, so it can be closed but not deleted.</p>' : ''}
+    </form>`, s => {
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.kind) { kind = b.dataset.kind; s.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('active', x.dataset.kind === kind)); const em = s.querySelector('#a-emoji'); if (['🏦', '💵'].includes(em.value)) em.value = kind === 'cash' ? '💵' : '🏦'; }
+      else if ('close' in b.dataset) closeSheet();
+      else if ('delacct' in b.dataset) {
+        if (db.accounts.length <= 1) { toast('Keep at least one account'); return; }
+        if (!confirm(`Delete "${existing.name}"?`)) return;
+        db.accounts = db.accounts.filter(a => a.id !== existing.id);
+        persist(); closeSheet(); render(); toast('Account deleted');
       }
     };
-    el.onsubmit = ev => {
+    s.onsubmit = ev => {
       ev.preventDefault();
-      const value = parseAmount(el.querySelector('#v-amt').value);
-      if (value === null) { toast('Enter the current value'); return; }
-      db.valuations.push({ id: uid(), investmentId: id, date: el.querySelector('#v-date').value || today(), value, createdAt: new Date().toISOString() });
-      persist(); render(); investmentDetail(id); toast('Value updated');
+      const name = s.querySelector('#a-name').value.trim();
+      if (!name) return;
+      const opening = parseSigned(s.querySelector('#a-open').value);
+      if (opening === null) { toast('Check the starting balance'); return; }
+      const rec = { name, kind, opening, emoji: s.querySelector('#a-emoji').value.trim() || (kind === 'cash' ? '💵' : '🏦'), number: s.querySelector('#a-num').value.trim() };
+      if (existing) Object.assign(existing, rec, { closed: s.querySelector('#a-closed').checked });
+      else db.accounts.push({ id: uid(), ...rec });
+      persist(); closeSheet(); render(); toast('Saved');
     };
   });
 }
@@ -652,21 +878,18 @@ function categoryForm(existing) {
         <div class="field" style="width:80px"><label for="c-emoji">Icon</label><input id="c-emoji" maxlength="4" value="${esc(existing?.emoji || '🏷️')}" style="text-align:center"></div>
         <div class="field grow"><label for="c-name">Name</label><input id="c-name" required maxlength="40" value="${esc(existing?.name)}" placeholder="e.g. Kids"></div>
       </div>
-      <div class="field"><label>Colour</label><div class="chips">${PALETTE.map(p => `<button type="button" class="chip ${p === color ? 'active' : ''}" data-color="${p}" style="background:${p};width:34px;height:34px;padding:0;${p === color ? 'outline:3px solid var(--text);' : ''}" aria-label="Colour ${p}"></button>`).join('')}</div></div>
+      <div class="field"><label>Colour</label><div class="chips">${PALETTE.map(p => `<button type="button" class="chip swatch ${p === color ? 'active' : ''}" data-color="${p}" style="background:${p}" aria-label="Colour ${p}"></button>`).join('')}</div></div>
       <button class="btn" type="submit">Save</button>
       <div class="btn-row">
-        ${existing ? `<button type="button" class="btn danger" data-delcat>Delete</button>` : ''}
+        ${existing ? '<button type="button" class="btn danger" data-delcat>Delete</button>' : ''}
         <button type="button" class="btn secondary" data-close>Cancel</button>
       </div>
       ${existing && used ? `<p class="small muted">${used} expense(s) use this category. Deleting it moves them to "Other".</p>` : ''}
     </form>`, s => {
     s.onclick = ev => {
-      const b = ev.target.closest('button');
-      if (!b) return;
-      if (b.dataset.color) {
-        color = b.dataset.color;
-        s.querySelectorAll('[data-color]').forEach(c => { const on = c.dataset.color === color; c.classList.toggle('active', on); c.style.outline = on ? '3px solid var(--text)' : ''; });
-      } else if ('close' in b.dataset) closeSheet();
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.color) { color = b.dataset.color; s.querySelectorAll('[data-color]').forEach(c => c.classList.toggle('active', c.dataset.color === color)); }
+      else if ('close' in b.dataset) closeSheet();
       else if ('delcat' in b.dataset) {
         if (db.categories.length <= 1) { toast('Keep at least one category'); return; }
         if (!confirm(`Delete "${existing.name}"?`)) return;
@@ -681,8 +904,7 @@ function categoryForm(existing) {
     };
     s.onsubmit = ev => {
       ev.preventDefault();
-      const name = s.querySelector('#c-name').value.trim();
-      if (!name) return;
+      const name = s.querySelector('#c-name').value.trim(); if (!name) return;
       const emoji = s.querySelector('#c-emoji').value.trim() || '🏷️';
       if (existing) Object.assign(existing, { name, emoji, color });
       else db.categories.push({ id: uid(), name, emoji, color });
@@ -691,73 +913,183 @@ function categoryForm(existing) {
   });
 }
 
-function openingForm(firstRun) {
-  const st = db.settings;
+function historyList(entries, accId) {
+  return entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, accId)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>';
+}
+
+function personDetail(id) {
+  const p = db.people.find(x => x.id === id); if (!p) return;
+  const s = personSummary(p);
   openSheet(`
-    <h3>${firstRun ? 'Welcome! Set your starting balance' : 'Starting balance'}</h3>
-    <p class="hint" style="margin-top:0">Enter what you have right now in each place. Every entry you add afterwards (income, expense, ATM withdrawal, savings) updates these balances.</p>
-    <form>
-      ${db.accounts.map(a => `<div class="field"><label for="o-${esc(a.id)}">${a.emoji} ${esc(a.name)}${a.id === 'cash' ? ' (money in your wallet / at home)' : a.id === 'bank' ? ' (bank account balance)' : ''}</label>
-        <input id="o-${esc(a.id)}" data-open="${esc(a.id)}" inputmode="decimal" placeholder="Rs 0" value="${a.opening || ''}"></div>`).join('')}
-      <div class="field"><label for="o-sav">Savings you already have (not yet invested)</label><input id="o-sav" inputmode="decimal" placeholder="Rs 0" value="${st.openingSavings || ''}"></div>
-      <div class="field"><label for="o-date">As of date</label><input type="date" id="o-date" value="${esc(st.openingDate || today())}"></div>
-      <button class="btn" type="submit">Save</button>
-      <div class="btn-row"><button type="button" class="btn secondary" data-close>${firstRun ? 'Skip for now' : 'Cancel'}</button></div>
-    </form>`, s => {
-    s.onclick = ev => { if (ev.target.closest('[data-close]')) { if (firstRun) { st.setupDone = true; persist(); } closeSheet(); } };
-    s.onsubmit = ev => {
-      ev.preventDefault();
-      const read = id => { const v = s.querySelector(id).value.trim(); return v === '' ? 0 : Number(v.replace(/[,\s]/g, '')); };
-      const sav = read('#o-sav');
-      const opens = db.accounts.map(a => [a, read('#o-' + CSS.escape(a.id))]);
-      if (!Number.isFinite(sav) || sav < 0 || opens.some(([, v]) => !Number.isFinite(v))) { toast('Check the amounts'); return; }
-      opens.forEach(([a, v]) => (a.opening = v));
-      Object.assign(st, { openingSavings: sav, openingDate: s.querySelector('#o-date').value || today(), setupDone: true });
-      persist(); closeSheet(); render(); toast('Starting balance saved');
+    <div class="row between"><h3 style="margin:0">${esc(p.name)}</h3><button class="btn small secondary" data-rename>Rename</button></div>
+    <div class="stats" style="margin-top:12px">
+      ${stat('Owes you', money(s.outstanding), '', 'big solo')}
+      ${stat('Lent', money(s.lent))}${stat('Returned', money(s.returned))}
+      ${s.writtenOff ? stat('Written off', money(s.writtenOff)) : ''}
+    </div>
+    <div class="btn-row"><button class="btn" data-act="lend">Lend more</button><button class="btn secondary" data-act="repay">Money returned</button></div>
+    ${s.outstanding > 0.5 ? '<button class="btn danger" data-writeoff style="margin-top:8px">Won\'t come back: write off</button>' : ''}
+    <h3 style="margin-top:16px">History</h3>
+    ${historyList(s.entries)}
+    <div class="btn-row">${!s.entries.length ? '<button class="btn danger" data-delperson>Delete</button>' : ''}<button class="btn secondary" data-close>Close</button></div>`, el => {
+    el.onclick = ev => {
+      const b = ev.target.closest('button,[data-edit]'); if (!b) return;
+      if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
+      else if (b.dataset.act) entryForm(null, { action: b.dataset.act, personId: id });
+      else if ('close' in b.dataset) closeSheet();
+      else if ('rename' in b.dataset) { const n = prompt('Name', p.name); if (n && n.trim()) { p.name = n.trim(); persist(); render(); personDetail(id); } }
+      else if ('writeoff' in b.dataset) {
+        if (confirm(`Write off ${money(s.outstanding)} that ${p.name} owes you? It will count against this month's savings.`)) {
+          db.entries.push({ id: uid(), type: 'writeoff', action: 'writeoff', amount: s.outstanding, date: today(), personId: id, note: '', createdAt: new Date().toISOString(), origin: 'manual' });
+          persist(); render(); personDetail(id); toast('Written off');
+        }
+      } else if ('delperson' in b.dataset) { db.people = db.people.filter(x => x.id !== id); persist(); closeSheet(); render(); }
     };
   });
 }
 
-function accountForm(existing) {
-  const used = existing ? db.entries.filter(e => e.accountId === existing.id || e.fromAccountId === existing.id || e.toAccountId === existing.id).length : 0;
+function committeeForm(existing) {
+  const c = existing || { name: '', installment: '', months: 12, payoutTurn: 1, startMonth: today().slice(0, 7) };
   openSheet(`
-    <h3>${existing ? 'Edit account' : 'New account'}</h3>
-    <form>
+    <h3>${existing ? 'Edit committee' : 'New committee'}</h3>
+    <form autocomplete="off">
+      <div class="field"><label for="m-name">Name</label><input id="m-name" required maxlength="40" value="${esc(c.name)}" placeholder="e.g. Office committee"></div>
       <div class="row">
-        <div class="field" style="width:80px"><label for="a-emoji">Icon</label><input id="a-emoji" maxlength="4" value="${esc(existing?.emoji || '💳')}" style="text-align:center"></div>
-        <div class="field grow"><label for="a-name">Name</label><input id="a-name" required maxlength="30" value="${esc(existing?.name)}" placeholder="e.g. JazzCash, 2nd bank"></div>
+        <div class="field grow"><label for="m-inst">Monthly installment</label><input id="m-inst" inputmode="decimal" placeholder="Rs 0" value="${esc(c.installment)}"></div>
+        <div class="field" style="width:34%"><label for="m-months">Months</label><input id="m-months" inputmode="numeric" value="${esc(c.months)}"></div>
       </div>
-      <div class="field"><label for="a-open">Starting balance</label><input id="a-open" inputmode="decimal" placeholder="Rs 0" value="${existing?.opening || ''}"></div>
+      <div class="row">
+        <div class="field grow"><label for="m-start">First month</label><input type="month" id="m-start" value="${esc(c.startMonth)}"></div>
+        <div class="field" style="width:34%"><label for="m-turn">My payout turn</label><input id="m-turn" inputmode="numeric" value="${esc(c.payoutTurn)}"></div>
+      </div>
+      <p class="hint" id="m-sum"></p>
       <button class="btn" type="submit">Save</button>
-      <div class="btn-row">
-        ${existing ? '<button type="button" class="btn danger" data-delacct>Delete</button>' : ''}
-        <button type="button" class="btn secondary" data-close>Cancel</button>
-      </div>
-      ${existing && used ? `<p class="small muted">${used} entries use this account, so it can't be deleted. You can rename it.</p>` : ''}
+      <div class="btn-row">${existing && !committeeSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delcom>Delete</button>' : ''}<button type="button" class="btn secondary" data-close>Cancel</button></div>
+    </form>`, s => {
+    const upd = () => {
+      const inst = parseAmount(s.querySelector('#m-inst').value) || 0, n = parseInt(s.querySelector('#m-months').value, 10) || 0;
+      const turn = parseInt(s.querySelector('#m-turn').value, 10) || 1, start = s.querySelector('#m-start').value;
+      s.querySelector('#m-sum').textContent = inst && n ? `You pay ${money(inst)} × ${n} = ${money(inst * n)} in total and receive ${money(inst * n)} at turn ${turn}${start ? ' (' + monthLabel(addMonths(start, turn - 1)) + ')' : ''}.` : '';
+    };
+    upd(); s.oninput = upd;
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if ('close' in b.dataset) closeSheet();
+      else if ('delcom' in b.dataset && confirm('Delete this committee?')) { db.committees = db.committees.filter(x => x.id !== existing.id); persist(); closeSheet(); render(); }
+    };
+    s.onsubmit = ev => {
+      ev.preventDefault();
+      const name = s.querySelector('#m-name').value.trim();
+      const installment = parseAmount(s.querySelector('#m-inst').value);
+      const months = parseInt(s.querySelector('#m-months').value, 10);
+      const payoutTurn = parseInt(s.querySelector('#m-turn').value, 10);
+      const startMonth = s.querySelector('#m-start').value || today().slice(0, 7);
+      if (!name || !installment || !(months > 0) || !(payoutTurn >= 1 && payoutTurn <= months)) { toast('Check the committee details'); return; }
+      if (existing) Object.assign(existing, { name, installment, months, payoutTurn, startMonth });
+      else db.committees.push({ id: uid(), name, installment, months, payoutTurn, startMonth, createdAt: new Date().toISOString() });
+      persist(); closeSheet(); render(); toast('Committee saved');
+    };
+  });
+}
+
+function committeeDetail(id) {
+  const c = db.committees.find(x => x.id === id); if (!c) return;
+  const s = committeeSummary(c);
+  openSheet(`
+    <div class="row between"><h3 style="margin:0">${esc(c.name)}</h3><button class="btn small secondary" data-editcom>Edit</button></div>
+    <p><span class="badge ${s.cls}">${esc(s.status)}</span></p>
+    <div class="stats">
+      ${stat('Installments paid', `${s.paidCount} / ${c.months}`, `<div class="small muted">${s.left} left · ${money(c.installment)} each</div>`)}
+      ${stat('Payout', money(s.total), `<div class="small muted">Turn ${c.payoutTurn}${s.payoutMonth ? ' · ' + monthLabel(s.payoutMonth) : ''}</div>`)}
+      ${stat('Paid in', money(s.paid))}${stat('Received', money(s.received))}
+      ${stat(s.net >= 0 ? 'Your money in it (savings)' : 'Still to pay back', money(Math.abs(s.net)), '', 'big solo ' + (s.net < 0 ? 'neg' : ''))}
+    </div>
+    <div class="btn-row"><button class="btn" data-act="cpay">Pay installment</button><button class="btn secondary" data-act="cpayout">Payout received</button></div>
+    <h3 style="margin-top:16px">History</h3>
+    ${historyList(s.entries)}
+    <button class="btn secondary" data-close style="margin-top:10px">Close</button>`, el => {
+    el.onclick = ev => {
+      const b = ev.target.closest('button,[data-edit]'); if (!b) return;
+      if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
+      else if (b.dataset.act) entryForm(null, { action: b.dataset.act, committeeId: id, amount: b.dataset.act === 'cpay' ? String(c.installment) : String(s.total) });
+      else if ('editcom' in b.dataset) committeeForm(c);
+      else if ('close' in b.dataset) closeSheet();
+    };
+  });
+}
+
+function investmentForm(existing) {
+  openSheet(`
+    <h3>${existing ? 'Edit investment' : 'New investment'}</h3>
+    <form id="inv-form" autocomplete="off">
+      <div class="field"><label for="i-name">Name</label><input id="i-name" required maxlength="60" value="${esc(existing?.name)}" placeholder="e.g. Meezan mutual fund"></div>
+      <div class="field"><label for="i-kind">Type</label><select id="i-kind">${INVESTMENT_KINDS.map(k => `<option ${existing?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+      <button class="btn" type="submit">${existing ? 'Save' : 'Add investment'}</button>
+      <div class="btn-row">${existing && !investmentSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delinv>Delete</button>' : ''}<button type="button" class="btn secondary" data-close>Cancel</button></div>
+      ${existing ? '' : '<p class="hint">Next, record the money you put in with "Invest" from the account it came from.</p>'}
     </form>`, s => {
     s.onclick = ev => {
-      const b = ev.target.closest('button');
-      if (!b) return;
+      const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) closeSheet();
-      else if ('delacct' in b.dataset) {
-        if (used) { toast('This account has entries'); return; }
-        if (db.accounts.length <= 1) { toast('Keep at least one account'); return; }
-        if (!confirm(`Delete "${existing.name}"?`)) return;
-        db.accounts = db.accounts.filter(a => a.id !== existing.id);
-        persist(); closeSheet(); render(); toast('Account deleted');
+      else if ('delinv' in b.dataset && confirm('Delete this investment?')) {
+        db.investments = db.investments.filter(i => i.id !== existing.id);
+        db.valuations = db.valuations.filter(v => v.investmentId !== existing.id);
+        persist(); closeSheet(); render();
       }
     };
     s.onsubmit = ev => {
       ev.preventDefault();
-      const name = s.querySelector('#a-name').value.trim();
-      if (!name) return;
-      const raw = s.querySelector('#a-open').value.trim();
-      const opening = raw === '' ? 0 : Number(raw.replace(/[,\s]/g, ''));
-      if (!Number.isFinite(opening)) { toast('Check the starting balance'); return; }
-      const emoji = s.querySelector('#a-emoji').value.trim() || '💳';
-      if (existing) Object.assign(existing, { name, emoji, opening });
-      else db.accounts.push({ id: uid(), name, emoji, opening });
-      persist(); closeSheet(); render(); toast('Saved');
+      const name = s.querySelector('#i-name').value.trim(); if (!name) return;
+      const kind = s.querySelector('#i-kind').value;
+      if (existing) { Object.assign(existing, { name, kind }); persist(); closeSheet(); render(); toast('Saved'); }
+      else {
+        const inv = { id: uid(), name, kind, createdAt: new Date().toISOString() };
+        db.investments.push(inv); persist(); render();
+        entryForm(null, { action: 'invest', investmentId: inv.id });
+      }
+    };
+  });
+}
+
+function investmentDetail(id) {
+  const inv = db.investments.find(i => i.id === id); if (!inv) return;
+  const s = investmentSummary(inv);
+  const valRows = s.vals.map(v => `<li><div class="small muted" style="width:56px">${esc(shortDate(v.date))}</div><div class="grow">Value updated</div><span class="amt">${money(v.value)}</span>
+    <button class="btn small danger" data-delval="${esc(v.id)}" aria-label="Remove value">✕</button></li>`).reverse().join('');
+  openSheet(`
+    <div class="row between"><h3 style="margin:0">${esc(inv.name)}</h3><span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span></div>
+    <p class="small muted">${esc(inv.kind)}</p>
+    <div class="stats">
+      ${stat('Put in', money(s.invested))}${stat('Worth now', money(s.current))}
+      ${stat('Gain / loss', `<span class="${s.gain > 0 ? 'good' : s.gain < 0 ? 'bad' : ''}">${s.gain >= 0 ? '+' : ''}${money(s.gain)}</span>`)}
+      ${stat('Return', `<span class="${s.ret > 0 ? 'good' : s.ret < 0 ? 'bad' : ''}">${s.invested ? pct(s.ret) : '–'}</span>`, s.lastChange !== null ? `<div class="small muted">${pct(s.lastChange)} since last update</div>` : '')}
+    </div>
+    <form id="val-form" style="margin-top:14px">
+      <div class="row" style="align-items:flex-end">
+        <div class="field grow" style="margin:0"><label for="v-amt">Current value</label><input id="v-amt" inputmode="decimal" placeholder="Rs 0"></div>
+        <div class="field" style="margin:0;width:42%"><label for="v-date">As of</label><input type="date" id="v-date" value="${today()}"></div>
+      </div>
+      <button class="btn" type="submit" style="margin-top:10px">Update value</button>
+    </form>
+    <div class="btn-row"><button class="btn secondary" data-act="invest">Put in more</button><button class="btn secondary" data-act="divest">Cash out</button><button class="btn secondary" data-editinv>Edit</button></div>
+    <h3 style="margin-top:16px">History</h3>
+    ${historyList(s.entries)}
+    ${valRows ? `<ul class="list">${valRows}</ul>` : ''}
+    <button class="btn secondary" data-close style="margin-top:10px">Close</button>`, el => {
+    el.onclick = ev => {
+      const b = ev.target.closest('button,[data-edit]'); if (!b) return;
+      if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
+      else if (b.dataset.act) entryForm(null, { action: b.dataset.act, investmentId: id });
+      else if ('editinv' in b.dataset) investmentForm(inv);
+      else if ('close' in b.dataset) closeSheet();
+      else if (b.dataset.delval) { db.valuations = db.valuations.filter(v => v.id !== b.dataset.delval); persist(); render(); investmentDetail(id); }
+    };
+    el.onsubmit = ev => {
+      ev.preventDefault();
+      const value = parseAmount(el.querySelector('#v-amt').value);
+      if (value === null) { toast('Enter the current value'); return; }
+      db.valuations.push({ id: uid(), investmentId: id, date: el.querySelector('#v-date').value || today(), value, createdAt: new Date().toISOString() });
+      persist(); render(); investmentDetail(id); toast('Value updated');
     };
   });
 }
@@ -795,36 +1127,44 @@ function importBackup(file) {
 
 document.querySelector('.tabs').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-tab]');
-  if (b) { ui.tab = b.dataset.tab; render(); }
+  if (b) { ui.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }
 });
-$('#fab').addEventListener('click', () => entryForm(null, ui.tab === 'invest' ? 'saving' : 'expense'));
+$('#fab').addEventListener('click', () => entryForm(null));
 $('#sheet-backdrop').addEventListener('click', closeSheet);
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 
-$('#view').addEventListener('click', ev => {
-  const t = ev.target.closest('[data-edit],[data-go],[data-hist],[data-rep],[data-kind],[data-inv],[data-newinv],[data-add],[data-cat],[data-newcat],[data-export],[data-import],[data-wipe],[data-opening],[data-acct],[data-newacct]');
-  if (!t) return;
-  const d = t.dataset;
-  if (d.edit) entryForm(db.entries.find(e => e.id === d.edit));
-  else if (d.go) { ui.tab = d.go; render(); }
-  else if (d.hist) { ui.historyAnchor = shiftAnchor('month', ui.historyAnchor, Number(d.hist)); render(); }
-  else if (d.rep) { ui.reportAnchor = shiftAnchor(ui.reportKind, ui.reportAnchor, Number(d.rep)); render(); }
-  else if (d.kind) { ui.reportKind = d.kind; ui.reportAnchor = new Date(); render(); }
-  else if (d.inv) investmentDetail(d.inv);
-  else if ('newinv' in d) investmentForm();
-  else if (d.add) entryForm(null, d.add);
-  else if (d.cat) categoryForm(db.categories.find(c => c.id === d.cat));
-  else if ('newcat' in d) categoryForm();
-  else if ('opening' in d) openingForm();
-  else if (d.acct) accountForm(db.accounts.find(a => a.id === d.acct));
-  else if ('newacct' in d) accountForm();
-  else if ('export' in d) exportBackup();
-  else if ('import' in d) $('#import-file').click();
-  else if ('wipe' in d) {
-    if (confirm('Delete ALL entries, investments and categories on this device? Save a backup first if unsure.') && confirm('Are you really sure? This cannot be undone.')) {
-      db = Store.empty(); persist(); render(); toast('All data deleted');
+const VIEW_ACTIONS = {
+  edit: v => entryForm(db.entries.find(e => e.id === v)),
+  go: v => { ui.tab = v; render(); window.scrollTo(0, 0); },
+  accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
+  histacc: v => { ui.historyAcc = v; render(); },
+  hist: v => { ui.historyAnchor = shiftAnchor('month', ui.historyAnchor, Number(v)); render(); },
+  rep: v => { ui.reportAnchor = shiftAnchor(ui.reportKind, ui.reportAnchor, Number(v)); render(); },
+  kind: v => { ui.reportKind = v; ui.reportAnchor = new Date(); render(); },
+  sav: v => { ui.savAnchor = shiftAnchor('month', ui.savAnchor, Number(v)); render(); },
+  person: v => personDetail(v),
+  com: v => committeeDetail(v),
+  inv: v => investmentDetail(v),
+  new: v => entryForm(null, { action: v }),
+  newcom: () => committeeForm(),
+  newinv: () => investmentForm(),
+  acct: v => accountForm(db.accounts.find(a => a.id === v)),
+  newacct: () => accountForm(),
+  setup: () => setupForm(false),
+  cat: v => categoryForm(db.categories.find(c => c.id === v)),
+  newcat: () => categoryForm(),
+  export: () => exportBackup(),
+  import: () => $('#import-file').click(),
+  wipe: () => {
+    if (confirm('Delete ALL accounts, entries, committees and investments on this device? Save a backup first if unsure.') && confirm('Are you really sure? This cannot be undone.')) {
+      db = Store.empty(); persist(); render(); setupForm(true);
     }
-  }
+  },
+};
+$('#view').addEventListener('click', ev => {
+  const el = ev.target.closest('[data-edit],[data-go],[data-accview],[data-histacc],[data-hist],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-export],[data-import],[data-wipe]');
+  if (!el) return;
+  for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k]); return; }
 });
 $('#view').addEventListener('change', ev => {
   if (ev.target.id === 'import-file' && ev.target.files[0]) { importBackup(ev.target.files[0]); ev.target.value = ''; }
@@ -832,8 +1172,9 @@ $('#view').addEventListener('change', ev => {
 
 /* ---------------- Start ---------------- */
 
+try { const raw = JSON.parse(localStorage.getItem(STORE_KEY)); if (raw && (raw.version || 1) < DATA_VERSION) persist(); } catch (e) { /* nothing saved yet */ } // keep migrated data
 render();
-if (!db.settings.setupDone && db.entries.length === 0) openingForm(true);
+if (!db.settings.setupDone && db.entries.length === 0) setupForm(true);
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

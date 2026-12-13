@@ -5,9 +5,11 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 **Your data stays on your device.** Nothing is sent to any server. Use *Settings → Save backup* to keep a backup file (e.g. in Google Drive).
 
 ## Features
-- Separate accounts (Bank, Cash, add more) with starting balances; ATM withdrawals as Bank → Cash transfers
-- Expenses by category, income, money moved to savings and used from savings
-- Weekly / monthly / yearly reports, top spending areas, spent vs saved
+- Several bank accounts plus cash, each with its real starting balance
+- Every entry starts with the account: money in (salary, transfer received, lent money returned, committee payout, other) or money out (ATM withdrawal to cash, POS or online purchase, transfer payment, lending, committee installment, investment, move to own account)
+- Saved each month = income − spending, split into what stayed in accounts, committees, lending and investments
+- Lending ledger per person with write-off; committees with installments, payout turn and what is still owed
+- Weekly / monthly / yearly reports by category, payment method and account
 - Investments with manually updated values, marked Growing / Stagnant / Losing
 - JSON backup and restore
 
