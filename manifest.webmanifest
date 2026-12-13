@@ -2,6 +2,7 @@
   "name": "Expense Manager",
   "short_name": "Expenses",
   "description": "Track expenses, savings and investments in PKR",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
