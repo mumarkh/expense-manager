@@ -1,0 +1,11 @@
+{
+  "name": "expense-manager",
+  "private": true,
+  "description": "Personal expense, savings and investment tracker (PWA). No build step; this file is only for the tests.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

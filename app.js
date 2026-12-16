@@ -86,16 +86,34 @@ const shortDate = s => { const d = parseDate(s); return `${d.getDate()} ${MONTHS
 const monthLabel = ym => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
 const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 
+/** Largest amount the app accepts (Rs 1 trillion). Keeps sums well inside exact number precision. */
+const MAX_AMOUNT = 1e12;
+const round2 = n => Math.round(n * 100) / 100;
+
+/** A positive amount typed by the person ("1,500", "99.5"), or null. Only plain decimal digits are accepted. */
 function parseAmount(v) {
-  const n = Number(String(v).replace(/[,\s]/g, ''));
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  const t = String(v ?? '').replace(/[,\s]/g, '');
+  if (!/^\d*\.?\d+$/.test(t)) return null;
+  const n = round2(Number(t));
+  return n > 0 && n <= MAX_AMOUNT ? n : null;
 }
+/** A balance that may be negative or empty (empty = 0), or null when it can't be read. */
 function parseSigned(v) {
-  const t = String(v).trim();
+  const t = String(v ?? '').replace(/[,\s]/g, '');
   if (t === '') return 0;
-  const n = Number(t.replace(/[,\s]/g, ''));
-  return Number.isFinite(n) ? n : null;
+  if (!/^-?\d*\.?\d+$/.test(t)) return null;
+  const n = round2(Number(t));
+  return Math.abs(n) <= MAX_AMOUNT ? n : null;
 }
+
+/** A real calendar date "YYYY-MM-DD" between 1900 and 2199. */
+function isValidDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const x = new Date(y, m - 1, d);
+  return y >= 1900 && y < 2200 && x.getFullYear() === y && x.getMonth() === m - 1 && x.getDate() === d;
+}
+const isValidMonth = s => typeof s === 'string' && /^\d{4}-\d{2}$/.test(s) && isValidDate(s + '-01');
 
 /** {start, end (exclusive), label} for a week (Mon-Sun), month or year containing `anchor`. */
 function periodRange(kind, anchor) {
@@ -145,32 +163,102 @@ const Store = {
       return raw ? this.normalize(JSON.parse(raw)) : this.empty();
     } catch (e) {
       console.error('Could not read saved data', e);
+      // Keep the unreadable copy so it is not lost when the app saves again.
+      try { const raw = localStorage.getItem(STORE_KEY); if (raw) localStorage.setItem(STORE_KEY + '-unreadable', raw); } catch (_) { /* ignore */ }
       return this.empty();
     }
   },
   save(data) {
     data.updatedAt = new Date().toISOString();
-    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); this.failed = false; return true; }
+    catch (e) { console.error('Could not save', e); this.failed = true; return false; }
   },
   normalize(d) {
     if (!d || typeof d !== 'object') throw new Error('Not a valid backup file');
-    if ((d.version || 1) < 2) d = migrateV1(d);
-    const out = this.empty();
-    for (const k of ['accounts', 'categories']) if (Array.isArray(d[k]) && d[k].length) out[k] = d[k];
-    for (const k of ['entries', 'people', 'committees', 'investments', 'valuations']) if (Array.isArray(d[k])) out[k] = d[k];
-    if (d.settings && typeof d.settings === 'object') out.settings = { ...out.settings, ...d.settings };
-    out.updatedAt = d.updatedAt || out.updatedAt;
-    return out;
+    if (Array.isArray(d)) throw new Error('Not a valid backup file');
+    if ((Number(d.version) || 1) < 2) d = migrateV1(d);
+    return sanitize(d, this.empty());
   },
 };
 
+/* ---------------- Cleaning saved or imported data ----------------
+   A backup file can be edited by hand or come from somewhere else, so every
+   field is checked and given the right type before the app uses it. Text stays
+   text (and is escaped when shown), numbers must be real numbers in range,
+   dates must be real dates, and unknown fields are dropped. */
+
+const ENTRY_TYPES = ['income', 'expense', 'transfer', 'lend', 'repay', 'writeoff', 'committee_pay', 'committee_receive', 'invest', 'divest'];
+const METHODS = ['pos', 'online', 'transfer', 'cash', 'atm', 'own', 'other'];
+const SOURCES = ['salary', 'transfer', 'other'];
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const txt = (v, max) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').slice(0, max);
+const idOf = v => txt(v, 64) || uid();
+const numIn = (v, lo, hi, def) => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return Number.isFinite(n) && n >= lo && n <= hi ? n : def; };
+const intIn = (v, lo, hi, def) => { const n = numIn(v, lo, hi, NaN); return Number.isInteger(n) ? n : def; };
+const list = v => (Array.isArray(v) ? v.filter(isObj) : []);
+const stamp = v => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v.slice(0, 40) : '');
+
+function sanitize(d, out) {
+  const accounts = list(d.accounts).map(a => {
+    const kind = a.kind === 'cash' ? 'cash' : 'bank';
+    const acc = { id: idOf(a.id), name: txt(a.name, 60).trim() || (kind === 'cash' ? 'Cash in hand' : 'Bank'), kind,
+      emoji: txt(a.emoji, 8) || (kind === 'cash' ? '💵' : '🏦'), opening: round2(numIn(a.opening, -MAX_AMOUNT, MAX_AMOUNT, 0)) };
+    const number = txt(a.number, 20).replace(/\D/g, '').slice(-4);
+    if (number) acc.number = number;
+    if (a.closed === true) acc.closed = true;
+    return acc;
+  });
+  if (accounts.length) out.accounts = accounts;
+
+  const categories = list(d.categories).map(c => ({ id: idOf(c.id), name: txt(c.name, 60).trim() || 'Category',
+    emoji: txt(c.emoji, 8) || '🏷️', color: HEX_COLOR.test(c.color) ? c.color : '#7a7f8a' }));
+  if (categories.length) out.categories = categories;
+
+  out.entries = list(d.entries).filter(e => ENTRY_TYPES.includes(e.type) && isValidDate(e.date)).map(e => {
+    const amount = round2(numIn(e.amount, 0, MAX_AMOUNT, 0));
+    const r = { id: idOf(e.id), type: e.type, action: txt(e.action, 32), amount, date: e.date, note: txt(e.note, 200),
+      createdAt: stamp(e.createdAt), origin: txt(e.origin, 20) || 'manual' };
+    for (const k of ['accountId', 'toAccountId', 'categoryId', 'personId', 'committeeId', 'investmentId']) if (e[k] != null) r[k] = txt(e[k], 64);
+    if (METHODS.includes(e.method)) r.method = e.method;
+    if (SOURCES.includes(e.source)) r.source = e.source;
+    if (e.ref != null) r.ref = txt(e.ref, 100);
+    return r;
+  }).filter(e => e.amount > 0);
+
+  out.people = list(d.people).map(p => ({ id: idOf(p.id), name: txt(p.name, 60).trim() || 'Unknown person' }));
+
+  out.committees = list(d.committees).map(c => {
+    const months = intIn(c.months, 1, 600, 12);
+    return { id: idOf(c.id), name: txt(c.name, 60).trim() || 'Committee', installment: round2(numIn(c.installment, 0, MAX_AMOUNT, 0)),
+      months, payoutTurn: intIn(c.payoutTurn, 1, months, 1), startMonth: isValidMonth(c.startMonth) ? c.startMonth : '', createdAt: stamp(c.createdAt) };
+  });
+
+  out.investments = list(d.investments).map(i => ({ id: idOf(i.id), name: txt(i.name, 60).trim() || 'Investment',
+    kind: INVESTMENT_KINDS.includes(i.kind) ? i.kind : 'Other', createdAt: stamp(i.createdAt) }));
+
+  out.valuations = list(d.valuations).filter(v => isValidDate(v.date) && numIn(v.value, 0, MAX_AMOUNT, null) !== null)
+    .map(v => ({ id: idOf(v.id), investmentId: txt(v.investmentId, 64), date: v.date, value: round2(Number(v.value)), createdAt: stamp(v.createdAt) }));
+
+  const st = isObj(d.settings) ? d.settings : {};
+  out.settings = {
+    openingDate: isValidDate(st.openingDate) ? st.openingDate : out.settings.openingDate,
+    setupDone: st.setupDone === true,
+    lastAccount: typeof st.lastAccount === 'string' ? st.lastAccount.slice(0, 64) : null,
+  };
+  if (st.welcomeSeen === true) out.settings.welcomeSeen = true;
+  out.updatedAt = stamp(d.updatedAt) || out.updatedAt;
+  return out;
+}
+
 /** Converts data from the first version (Bank/Cash + a separate savings pool) to version 2. */
 function migrateV1(d) {
-  const st = d.settings || {};
-  let accounts = Array.isArray(d.accounts) && d.accounts.length
-    ? d.accounts.map(a => ({ ...a, kind: a.kind || (a.id === 'cash' ? 'cash' : 'bank') }))
+  const st = isObj(d.settings) ? d.settings : {};
+  const oldAccounts = list(d.accounts);
+  let accounts = oldAccounts.length
+    ? oldAccounts.map(a => ({ ...a, kind: a.kind || (a.id === 'cash' ? 'cash' : 'bank') }))
     : [{ id: 'bank', name: 'Bank', kind: 'bank', emoji: '🏦', opening: st.openingBalance || 0 }, { id: 'cash', name: 'Cash in hand', kind: 'cash', emoji: '💵', opening: 0 }];
-  const entries = Array.isArray(d.entries) ? d.entries : [];
+  const entries = list(d.entries);
   const first = accounts[0].id;
   const kindOf = id => (accounts.find(a => a.id === id) || {}).kind;
   const needSavings = (st.openingSavings || 0) > 0 || entries.some(e => ['saving', 'withdraw', 'invest'].includes(e.type));
@@ -324,13 +412,14 @@ function entryRow(e, accId) {
   else { d = 0; cls = 'muted'; }
   const txt = d > 0 ? '+' + money(d) : d < 0 ? '-' + money(-d) : money(e.amount);
   return `<li class="tap" data-edit="${esc(e.id)}">
-    <div class="emoji">${t.emoji}</div>
+    <div class="emoji">${esc(t.emoji)}</div>
     <div class="grow"><div class="title">${esc(t.name)}</div><div class="small muted title">${esc(entrySub(e))}</div></div>
     <span class="amt ${cls}">${txt}</span></li>`;
 }
 const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
 function toast(msg) {
+  if (Store.failed) msg = 'Could not save: phone storage is full. Save a backup, then free some space.';
   const t = $('#toast');
   t.textContent = msg; t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2200);
@@ -371,7 +460,7 @@ const VIEWS = {
         <h2>Your money</h2>
         ${stat('Total in your accounts', money(totalInAccounts()), '', 'big solo')}
         <ul class="list">${accs.map(a => { const v = accountBalance(a.id); return `
-          <li class="tap" data-accview="${esc(a.id)}"><div class="emoji">${a.emoji}</div><div class="grow title">${esc(a.name)}</div>
+          <li class="tap" data-accview="${esc(a.id)}"><div class="emoji">${esc(a.emoji)}</div><div class="grow title">${esc(a.name)}</div>
             <span class="amt ${v < 0 ? 'bad' : ''}">${money(v)}</span><span class="muted">›</span></li>`; }).join('')}</ul>
       </div>
       <div class="card">
@@ -385,7 +474,7 @@ const VIEWS = {
       <div class="card">
         <h2>Top spending this month</h2>
         ${cats.length ? `<ul class="list">${cats.map(({ cat, amount }) => `
-          <li><div class="emoji">${cat.emoji}</div>
+          <li><div class="emoji">${esc(cat.emoji)}</div>
             <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
             <div class="bar"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div></div></li>`).join('')}</ul>`
           : `<div class="empty">No expenses yet this month.<br>Tap <b>+</b> to add one.</div>`}
@@ -405,7 +494,7 @@ const VIEWS = {
     const inSum = acc === 'all' ? byType(items, 'income') : sum(items, e => Math.max(0, delta(e, acc)));
     const outSum = acc === 'all' ? byType(items, 'expense') : sum(items, e => Math.max(0, -delta(e, acc)));
     return `
-      <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '📋' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}">${a.emoji} ${esc(a.name)}</button>`).join('')}</div>
+      <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '📋' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}">${esc(a.emoji)} ${esc(a.name)}</button>`).join('')}</div>
       <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month">›</button></div>
       <div class="card">
         <div class="row between"><span class="muted">${acc === 'all' ? 'Income' : 'Money in'}</span><span class="amt good">${money(inSum)}</span></div>
@@ -470,14 +559,14 @@ const VIEWS = {
       <div class="card">
         <h2>Where the money went</h2>
         ${cats.length ? `<ul class="list">${cats.map(({ cat, amount }) => `
-          <li><div class="emoji">${cat.emoji}</div>
+          <li><div class="emoji">${esc(cat.emoji)}</div>
             <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
             <div class="row"><div class="bar grow"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div>
             <span class="small muted" style="width:40px;text-align:right">${Math.round((amount / f.spent) * 100)}%</span></div></div></li>`).join('')}</ul>`
           : '<div class="empty">No expenses in this period.</div>'}
       </div>
-      ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [METHOD_LABEL[m] || m, v]))}</div>
-      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${accById(id).emoji} ${esc(accById(id).name)}`, v]))}</div>` : ''}`;
+      ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [esc(METHOD_LABEL[m] || m), v]))}</div>
+      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v]))}</div>` : ''}`;
   },
 
   invest() {
@@ -519,7 +608,7 @@ const VIEWS = {
         <h2>Committees</h2>
         ${coms.length ? `<ul class="list">${coms.map(({ c, s }) => `
           <li class="tap" data-com="${esc(c.id)}"><div class="emoji">🗓️</div>
-            <div class="grow"><div class="title">${esc(c.name)}</div><div class="small muted">${s.paidCount}/${c.months} paid · ${s.left} left · ${money(c.installment)}/month</div>
+            <div class="grow"><div class="title">${esc(c.name)}</div><div class="small muted">${s.paidCount}/${esc(c.months)} paid · ${s.left} left · ${money(c.installment)}/month</div>
               <span class="badge ${s.cls}">${esc(s.status)}</span></div>
             <div class="right"><div class="amt ${s.net < 0 ? 'bad' : ''}">${money(s.net)}</div></div></li>`).join('')}</ul>`
           : '<div class="empty">No committees yet.</div>'}
@@ -549,7 +638,7 @@ const VIEWS = {
       <div class="card">
         <h2>Accounts</h2>
         <ul class="list">${db.accounts.map(a => `
-          <li class="tap" data-acct="${esc(a.id)}"><div class="emoji">${a.emoji}</div>
+          <li class="tap" data-acct="${esc(a.id)}"><div class="emoji">${esc(a.emoji)}</div>
             <div class="grow"><div class="title">${esc(a.name)}${a.closed ? ' <span class="small muted">(closed)</span>' : ''}</div><div class="small muted">${a.kind === 'cash' ? 'Cash' : 'Bank'} · starting balance ${money(a.opening || 0)}</div></div>
             <span class="amt">${money(accountBalance(a.id))}</span><span class="muted">›</span></li>`).join('')}</ul>
         <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
@@ -558,7 +647,7 @@ const VIEWS = {
       <div class="card">
         <h2>Expense categories</h2>
         <ul class="list">${db.categories.map(c => `
-          <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${c.emoji}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
+          <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${esc(c.emoji)}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
         <button class="btn secondary" data-newcat style="margin-top:8px">+ Add category</button>
       </div>
       <div class="card">
@@ -597,7 +686,7 @@ function closeSheet() {
   $('#sheet').innerHTML = '';
   document.body.style.overflow = '';
 }
-const chipRow = (field, items, selected) => `<div class="chips">${items.map(x => `<button type="button" class="chip ${x.id === selected ? 'active' : ''}" data-set="${field}" data-v="${esc(x.id)}">${x.emoji ? x.emoji + ' ' : ''}${esc(x.name)}</button>`).join('')}</div>`;
+const chipRow = (field, items, selected) => `<div class="chips">${items.map(x => `<button type="button" class="chip ${x.id === selected ? 'active' : ''}" data-set="${field}" data-v="${esc(x.id)}">${x.emoji ? esc(x.emoji) + ' ' : ''}${esc(x.name)}</button>`).join('')}</div>`;
 
 /* ----- Add / edit an entry ----- */
 
@@ -710,7 +799,8 @@ function entryForm(existing, preset = {}) {
       capture(s);
       const act = actionById(st.action);
       const amount = parseAmount(st.amount);
-      if (!amount) { toast('Enter an amount'); s.querySelector('#f-amount').focus(); return; }
+      if (!amount) { toast(String(st.amount).trim() ? 'Enter a valid amount: digits only, up to Rs 1 trillion' : 'Enter an amount'); s.querySelector('#f-amount').focus(); return; }
+      if (st.date && !isValidDate(st.date)) { toast('Check the date'); return; }
       const rec = {
         id: existing?.id || uid(), type: act.type, action: act.id, amount, date: st.date || today(),
         note: (st.note || '').trim(), accountId: st.accountId,
@@ -811,6 +901,7 @@ function setupForm(firstRun) {
         else db.accounts.push({ id: uid(), name: r.name, kind: r.kind, emoji: r.kind === 'cash' ? '💵' : '🏦', opening: r.opening });
       }
       db.accounts.sort((x, y) => (x.kind === 'cash') - (y.kind === 'cash')); // banks first, then cash
+      if (!isValidDate(date)) { toast('Check the date'); return; }
       Object.assign(db.settings, { openingDate: date, setupDone: true });
       persist(); closeSheet(); render(); toast('Accounts saved');
     };
@@ -833,7 +924,7 @@ function accountForm(existing) {
         <div class="field" style="width:80px"><label for="a-emoji">Icon</label><input id="a-emoji" maxlength="4" value="${esc(existing?.emoji || '🏦')}" style="text-align:center"></div>
         <div class="field grow"><label for="a-name">Name</label><input id="a-name" required maxlength="30" value="${esc(existing?.name)}" placeholder="e.g. Allied Bank"></div>
       </div>
-      <div class="field"><label for="a-open">Starting balance</label><input id="a-open" inputmode="decimal" placeholder="Rs 0" value="${existing?.opening || ''}"></div>
+      <div class="field"><label for="a-open">Starting balance</label><input id="a-open" inputmode="decimal" placeholder="Rs 0" value="${esc(existing?.opening || '')}"></div>
       <div class="field"><label for="a-num">Last 4 digits of account (optional)</label><input id="a-num" inputmode="numeric" maxlength="4" value="${esc(existing?.number || '')}" placeholder="Helps match bank SMS later"></div>
       ${existing ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="a-closed" ${existing.closed ? 'checked' : ''}> Account is closed (hide it when adding entries)</label>` : ''}
       <button class="btn" type="submit">Save</button>
@@ -981,10 +1072,12 @@ function committeeForm(existing) {
       ev.preventDefault();
       const name = s.querySelector('#m-name').value.trim();
       const installment = parseAmount(s.querySelector('#m-inst').value);
-      const months = parseInt(s.querySelector('#m-months').value, 10);
-      const payoutTurn = parseInt(s.querySelector('#m-turn').value, 10);
+      const whole = v => (/^\s*\d+\s*$/.test(v) ? Number(v) : NaN);
+      const months = whole(s.querySelector('#m-months').value);
+      const payoutTurn = whole(s.querySelector('#m-turn').value);
       const startMonth = s.querySelector('#m-start').value || today().slice(0, 7);
-      if (!name || !installment || !(months > 0) || !(payoutTurn >= 1 && payoutTurn <= months)) { toast('Check the committee details'); return; }
+      if (!isValidMonth(startMonth)) { toast('Check the first month'); return; }
+      if (!name || !installment || !(months > 0 && months <= 600) || !(payoutTurn >= 1 && payoutTurn <= months)) { toast('Check the committee details'); return; }
       if (existing) Object.assign(existing, { name, installment, months, payoutTurn, startMonth });
       else db.committees.push({ id: uid(), name, installment, months, payoutTurn, startMonth, createdAt: new Date().toISOString() });
       persist(); closeSheet(); render(); toast('Committee saved');
@@ -999,8 +1092,8 @@ function committeeDetail(id) {
     <div class="row between"><h3 style="margin:0">${esc(c.name)}</h3><button class="btn small secondary" data-editcom>Edit</button></div>
     <p><span class="badge ${s.cls}">${esc(s.status)}</span></p>
     <div class="stats">
-      ${stat('Installments paid', `${s.paidCount} / ${c.months}`, `<div class="small muted">${s.left} left · ${money(c.installment)} each</div>`)}
-      ${stat('Payout', money(s.total), `<div class="small muted">Turn ${c.payoutTurn}${s.payoutMonth ? ' · ' + monthLabel(s.payoutMonth) : ''}</div>`)}
+      ${stat('Installments paid', `${s.paidCount} / ${esc(c.months)}`, `<div class="small muted">${s.left} left · ${money(c.installment)} each</div>`)}
+      ${stat('Payout', money(s.total), `<div class="small muted">Turn ${esc(c.payoutTurn)}${s.payoutMonth ? ' · ' + monthLabel(s.payoutMonth) : ''}</div>`)}
       ${stat('Paid in', money(s.paid))}${stat('Received', money(s.received))}
       ${stat(s.net >= 0 ? 'Your money in it (savings)' : 'Still to pay back', money(Math.abs(s.net)), '', 'big solo ' + (s.net < 0 ? 'neg' : ''))}
     </div>
@@ -1088,7 +1181,9 @@ function investmentDetail(id) {
       ev.preventDefault();
       const value = parseAmount(el.querySelector('#v-amt').value);
       if (value === null) { toast('Enter the current value'); return; }
-      db.valuations.push({ id: uid(), investmentId: id, date: el.querySelector('#v-date').value || today(), value, createdAt: new Date().toISOString() });
+      const vdate = el.querySelector('#v-date').value || today();
+      if (!isValidDate(vdate)) { toast('Check the date'); return; }
+      db.valuations.push({ id: uid(), investmentId: id, date: vdate, value, createdAt: new Date().toISOString() });
       persist(); render(); investmentDetail(id); toast('Value updated');
     };
   });
@@ -1112,11 +1207,16 @@ async function exportBackup() {
 }
 
 function importBackup(file) {
+  if (file.size > 20 * 1024 * 1024) { alert('This file is too large to be an Expense Manager backup.'); return; }
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const data = Store.normalize(JSON.parse(reader.result));
-      if (!confirm(`Restore this backup with ${data.entries.length} entries? This replaces the data on this device.`)) return;
+      const raw = JSON.parse(reader.result);
+      const data = Store.normalize(raw);
+      const given = Array.isArray(raw.entries) ? raw.entries.length : 0;
+      const skipped = (Number(raw.version) || 1) >= 2 ? given - data.entries.length : 0;
+      const note = skipped > 0 ? ` ${skipped} unreadable ${skipped === 1 ? 'entry was' : 'entries were'} left out.` : '';
+      if (!confirm(`Restore this backup with ${data.entries.length} entries?${note} This replaces the data on this device.`)) return;
       db = data; persist(); render(); toast('Backup restored');
     } catch (e) { alert('This file is not a valid Expense Manager backup.'); }
   };
