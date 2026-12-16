@@ -1174,7 +1174,68 @@ $('#view').addEventListener('change', ev => {
 
 try { const raw = JSON.parse(localStorage.getItem(STORE_KEY)); if (raw && (raw.version || 1) < DATA_VERSION) persist(); } catch (e) { /* nothing saved yet */ } // keep migrated data
 render();
-if (!db.settings.setupDone && db.entries.length === 0) setupForm(true);
+
+/* ----- Start screen and first-time welcome ----- */
+
+const WELCOME_CARDS = [
+  { emoji: '🏦', title: 'All your money in one place', text: 'Add each bank account and your cash. ATM withdrawals, card purchases and transfers keep every balance right.' },
+  { emoji: '📊', title: 'See where it goes', text: 'Every expense has a category. Weekly, monthly and yearly reports show your biggest spending areas.' },
+  { emoji: '🌱', title: 'Watch your savings grow', text: 'Income minus spending is what you saved. Track lending, committees and investments, and whether they are growing.' },
+];
+
+function showWelcome() {
+  const el = document.createElement('div');
+  el.id = 'welcome';
+  el.innerHTML = `
+    <button class="wl-skip" data-skip>Skip</button>
+    <div class="wl-track">${WELCOME_CARDS.map(c => `
+      <section class="wl-card"><div class="wl-emoji">${c.emoji}</div><h2>${esc(c.title)}</h2><p>${esc(c.text)}</p></section>`).join('')}</div>
+    <div class="wl-dots">${WELCOME_CARDS.map((_, i) => `<span class="${i ? '' : 'on'}"></span>`).join('')}</div>
+    <button class="btn wl-next" data-next>Next</button>`;
+  document.body.appendChild(el);
+  const track = el.querySelector('.wl-track'), next = el.querySelector('[data-next]');
+  const index = () => Math.round(track.scrollLeft / track.clientWidth);
+  const update = () => {
+    const i = index();
+    el.querySelectorAll('.wl-dots span').forEach((d, j) => d.classList.toggle('on', j === i));
+    next.textContent = i === WELCOME_CARDS.length - 1 ? 'Get started' : 'Next';
+  };
+  const finish = () => {
+    db.settings.welcomeSeen = true; persist();
+    el.classList.add('hide');
+    setTimeout(() => el.remove(), 350);
+    if (!db.settings.setupDone && db.entries.length === 0) setupForm(true);
+  };
+  track.addEventListener('scroll', () => requestAnimationFrame(update), { passive: true });
+  el.addEventListener('click', ev => {
+    if (ev.target.closest('[data-skip]')) finish();
+    else if (ev.target.closest('[data-next]')) {
+      const i = index();
+      if (i >= WELCOME_CARDS.length - 1) finish();
+      else track.scrollTo({ left: (i + 1) * track.clientWidth, behavior: 'smooth' });
+    }
+  });
+}
+
+function afterSplash() {
+  const firstRun = !db.settings.setupDone && db.entries.length === 0;
+  if (firstRun && !db.settings.welcomeSeen) showWelcome();
+  else if (firstRun) setupForm(true);
+}
+
+(function hideSplash() {
+  const splash = $('#splash');
+  if (!splash) return afterSplash();
+  // Show it about a second on a fresh launch; skip the wait on reloads in the same session.
+  const seen = sessionStorage.getItem('splashSeen');
+  sessionStorage.setItem('splashSeen', '1');
+  const wait = seen || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1100;
+  setTimeout(() => {
+    splash.classList.add('hide');
+    afterSplash();
+    setTimeout(() => splash.remove(), 500);
+  }, wait);
+})();
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
