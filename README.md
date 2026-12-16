@@ -15,3 +15,11 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 
 ## Tech
 Plain HTML, CSS and JavaScript, no build step. Data in `localStorage`. `sw.js` caches the app for offline use (bump `CACHE` on each release). Can be wrapped into an Android APK later with Capacitor.
+
+## Tests
+`npm install`, then `npm test`. The tests open the real app in headless Chromium and check:
+- **Money logic** (`tests/money.test.js`): balances, ATM withdrawals, own transfers, savings, lending and write-offs, committees, investments, net worth, week/month/year edges, and the v1 → v2 data migration.
+- **Boundary values** (`tests/boundaries.test.js`): zero, negative, decimal, huge and malformed amounts; empty and very long text; leap days and impossible dates; malformed or oversized backup files; 5,000 entries; full phone storage.
+- **Security** (`tests/security.test.js`): script injection (XSS) through every text field and through backup files, SQL-style payloads, prototype pollution, the content security policy, no third-party code, and the service worker's scope.
+
+They run on GitHub Actions on every push to `main`.
