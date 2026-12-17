@@ -317,6 +317,42 @@ const totalInAccounts = () => sum(db.accounts, a => accountBalance(a.id));
 
 const byType = (list, type) => sum(list.filter(e => e.type === type));
 
+/** How an entry changes the total across all accounts (transfers between own accounts cancel out). */
+const netChange = e => CREDIT_TYPES.includes(e.type) ? e.amount : DEBIT_TYPES.includes(e.type) ? -e.amount : 0;
+
+/** Money in all accounts when period `r` began: starting balances plus everything before it. */
+function moneyAtStart(r) {
+  const from = isoDate(r.start);
+  const opening = (db.settings.openingDate || today()) < isoDate(r.end) ? sum(db.accounts, a => Number(a.opening) || 0) : 0;
+  return opening + sum(db.entries.filter(e => e.date < from), netChange);
+}
+
+/** Money you had for period `r` (start + income) against what was spent. Overspent only if spending beat that. */
+function available(r, f) {
+  const start = moneyAtStart(r);
+  const left = start + f.income - f.spent;
+  return { start, left, over: left < 0 };
+}
+
+/** The Saved stat: red only when spending was more than the money available, not just more than this period's income. */
+function savedStat(label, f, a, extra = '') {
+  let note = extra;
+  if (!note && f.saved < 0 && !a.over) note = `<div class="small muted">${money(-f.saved)} used from earlier money</div>`;
+  else if (!note && a.over) note = '<div class="small bad">Spent more than you had</div>';
+  else if (!note && f.income) note = `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>`;
+  return stat(label, money(f.saved), note, 'big ' + (a.over ? 'neg' : ''));
+}
+
+/** Start of period + income − spent = left. */
+function availableList(a, f, startLabel) {
+  return `<ul class="list avail">
+    <li><div class="grow">${startLabel}</div><span class="amt">${money(a.start)}</span></li>
+    <li><div class="grow">+ Income</div><span class="amt good">${money(f.income)}</span></li>
+    <li><div class="grow">− Spent</div><span class="amt">${money(f.spent)}</span></li>
+    <li><div class="grow title">Left after spending</div><span class="amt title ${a.over ? 'bad' : ''}">${money(a.left)}</span></li>
+  </ul>`;
+}
+
 /** Income, spending and where the savings went, for a list of entries. */
 function flows(list) {
   const income = byType(list, 'income');
@@ -452,6 +488,7 @@ const VIEWS = {
     const r = periodRange('month', new Date());
     const month = db.entries.filter(e => inRange(e, r));
     const f = flows(month);
+    const av = available(r, f);
     const cats = byCategory(month).slice(0, 3);
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
@@ -468,8 +505,9 @@ const VIEWS = {
         <div class="stats">
           ${stat('Income', money(f.income))}
           ${stat('Spent', money(f.spent))}
-          ${stat('Saved (income − spent)', money(f.saved), f.income ? `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}
+          ${savedStat('Saved (income − spent)', f, av)}
         </div>
+        ${availableList(av, f, 'Money at start of month')}
       </div>
       <div class="card">
         <h2>Top spending this month</h2>
@@ -512,6 +550,7 @@ const VIEWS = {
     const r = periodRange(k, ui.reportAnchor);
     const items = db.entries.filter(e => inRange(e, r));
     const f = flows(items);
+    const av = available(r, f);
     const prevR = periodRange(k, shiftAnchor(k, ui.reportAnchor, -1));
     const prevSpent = byType(db.entries.filter(e => inRange(e, prevR)), 'expense');
     const change = prevSpent > 0 ? ((f.spent - prevSpent) / prevSpent) * 100 : null;
@@ -542,8 +581,9 @@ const VIEWS = {
         <div class="stats">
           ${stat('Income', money(f.income))}
           ${stat('Spent', money(f.spent), change !== null ? `<div class="small ${change > 0 ? 'bad' : 'good'}">${pct(change)} vs previous ${k}</div>` : '')}
-          ${stat('Saved', money(f.saved), f.income ? `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}
+          ${savedStat('Saved', f, av)}
         </div>
+        ${availableList(av, f, `Money at start of ${k}`)}
         ${f.income > 0 ? `<div class="small muted" style="margin-top:10px">Income split</div>
           <div class="bar" style="height:14px;display:flex"><div style="width:${Math.min(100, (f.spent / f.income) * 100)}%;background:var(--danger);border-radius:0"></div><div style="width:${Math.max(0, (f.saved / f.income) * 100)}%;background:var(--good);border-radius:0"></div></div>
           <div class="row between small muted"><span>Spent ${Math.round((f.spent / f.income) * 100)}%</span><span>Saved ${Math.round((Math.max(0, f.saved) / f.income) * 100)}%</span></div>` : ''}
@@ -572,6 +612,7 @@ const VIEWS = {
   invest() {
     const r = periodRange('month', ui.savAnchor);
     const f = flows(db.entries.filter(e => inRange(e, r)));
+    const av = available(r, f);
     const lend = lendingOutstanding(), com = committeesNet(), inv = investmentsValue(), acc = totalInAccounts();
     const people = db.people.map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
     const coms = db.committees.map(c => ({ c, s: committeeSummary(c) }));
@@ -590,7 +631,8 @@ const VIEWS = {
       </div>
       <div class="card">
         <div class="period-nav" style="margin-top:0"><button data-sav="-1" aria-label="Previous month">‹</button><strong>Saved in ${esc(r.label)}</strong><button data-sav="1" aria-label="Next month">›</button></div>
-        <div class="stats">${stat('Income', money(f.income))}${stat('Spent', money(f.spent))}${stat('Saved', money(f.saved), f.writeoff ? `<div class="small muted">after ${money(f.writeoff)} written off</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}</div>
+        <div class="stats">${stat('Income', money(f.income))}${stat('Spent', money(f.spent))}${savedStat('Saved', f, av, f.writeoff ? `<div class="small muted">after ${money(f.writeoff)} written off</div>` : '')}</div>
+        ${availableList(av, f, 'Money at start of month')}
         ${savingsBreakdown(f)}
       </div>
 

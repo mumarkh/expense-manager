@@ -182,3 +182,4 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .wl-dots span.on { width: 22px; background: var(--brand); }
 .wl-next { width: auto; margin: 0 24px; max-width: 592px; align-self: stretch; }
 @media (min-width: 640px) { .wl-next { margin: 0 auto; width: 592px; } }
+.list.avail { margin-top: 10px; }
