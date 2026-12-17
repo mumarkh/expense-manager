@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.mumarkh.expensemanager",
+  "appName": "Expense Manager",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#1f6f5c"
+  }
+}
