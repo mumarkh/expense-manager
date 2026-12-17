@@ -235,7 +235,8 @@ test('starting balances count as money available, so spending them is not oversp
   assert.equal(r.left, 85000);
   assert.equal(r.over, false);
   assert.ok(!r.html.includes('neg'), 'not flagged red');
-  assert.ok(r.html.includes('used from earlier money'));
+  assert.ok(r.html.includes('Used from earlier money'));
+  assert.ok(r.html.includes('Rs 20,000') && !/[-−]\s*Rs/.test(r.html), 'shown without a minus sign');
 });
 
 test('next month starts with what was left, and overspending is only spending more than you had', async () => {

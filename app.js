@@ -336,9 +336,12 @@ function available(r, f) {
 
 /** The Saved stat: red only when spending was more than the money available, not just more than this period's income. */
 function savedStat(label, f, a, extra = '') {
+  if (f.saved < 0 && !a.over) {
+    // Spending came out of money you already had: not a loss, so no minus sign or red.
+    return stat('Used from earlier money', money(-f.saved), extra || '<div class="small muted">Spent more than this period\'s income, covered by money you already had</div>', 'big');
+  }
   let note = extra;
-  if (!note && f.saved < 0 && !a.over) note = `<div class="small muted">${money(-f.saved)} used from earlier money</div>`;
-  else if (!note && a.over) note = '<div class="small bad">Spent more than you had</div>';
+  if (!note && a.over) note = '<div class="small bad">Spent more than you had</div>';
   else if (!note && f.income) note = `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>`;
   return stat(label, money(f.saved), note, 'big ' + (a.over ? 'neg' : ''));
 }
@@ -476,7 +479,7 @@ function render() {
 function savingsBreakdown(f) {
   const row = (label, v, hint) => `<li><div class="grow"><div>${label}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div><span class="amt ${v < 0 ? 'bad' : ''}">${money(v)}</span></li>`;
   return `<ul class="list">
-    ${row(f.kept >= 0 ? 'Kept in your accounts' : 'Taken from your accounts', f.kept)}
+    ${f.kept >= 0 ? row('Kept in your accounts', f.kept) : row('Taken from your accounts', -f.kept, 'money you already had')}
     ${f.committees ? (f.committees > 0 ? row('Into committees', f.committees) : row('Committee payout received', f.committees, 'you pay this back in later installments')) : ''}
     ${f.lending ? row('Lent out (net)', f.lending, f.lending < 0 ? 'more came back than went out' : '') : ''}
     ${f.invested ? row('Into investments', f.invested) : ''}
