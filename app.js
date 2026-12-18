@@ -442,6 +442,14 @@ function entrySub(e) {
   parts.push(e.note || shortDate(e.date));
   return parts.join(' · ');
 }
+/** Date heading for a day's entries, with that day's money in and out. */
+function dayHead(date, inAmt, outAmt, outLabel) {
+  const parts = [];
+  if (inAmt) parts.push(`<span class="good">In ${money(inAmt)}</span>`);
+  if (outAmt || !inAmt) parts.push(`<span>${esc(outLabel)} ${money(outAmt)}</span>`);
+  return `<div class="day-head"><span>${esc(prettyDate(date))}</span><span class="day-total">${parts.join('<span aria-hidden="true"> · </span>')}</span></div>`;
+}
+
 function entryRow(e, accId) {
   const t = entryTitle(e);
   let d, cls;
@@ -543,7 +551,8 @@ const VIEWS = {
         ${acc !== 'all' ? `<div class="row between small"><span class="muted">Balance now</span><span class="amt">${money(accountBalance(acc))}</span></div>` : ''}
       </div>
       ${items.length ? [...groups.entries()].map(([date, list]) => `
-        <div class="day-head">${esc(prettyDate(date))}</div>
+        ${dayHead(date, acc === 'all' ? byType(list, 'income') : sum(list, e => Math.max(0, delta(e, acc))),
+          acc === 'all' ? byType(list, 'expense') : sum(list, e => Math.max(0, -delta(e, acc))), acc === 'all' ? 'Spent' : 'Out')}
         <div class="card" style="padding:4px 14px"><ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul></div>`).join('')
         : '<div class="empty">No entries in this month.</div>'}`;
   },
@@ -782,7 +791,7 @@ function spendDetail(q) {
     </div>
     ${months}
     ${items.length ? [...groups.entries()].map(([date, list]) => `
-      <div class="day-head">${esc(prettyDate(date))}</div>
+      ${dayHead(date, 0, sum(list), 'Spent')}
       <ul class="list">${list.map(e => entryRow(e)).join('')}</ul>`).join('')
       : '<div class="empty">No expenses here any more.</div>'}
     <div class="btn-row"><button class="btn secondary" data-close>Close</button></div>`, s => {
