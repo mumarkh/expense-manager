@@ -155,7 +155,7 @@ test('restored file: odd accounts, committees, valuations and settings are made 
   assert.equal(r.accounts[0].opening, 0);
   assert.equal(r.accounts[0].emoji, '🏦');
   assert.equal(r.accounts[1].opening, 0, 'balance beyond Rs 1 trillion is not trusted');
-  assert.equal(r.accounts[1].name, 'Cash in hand');
+  assert.equal(r.accounts[1].name, 'CASH');
   assert.equal(r.categories[0].color, '#7a7f8a', 'only #rrggbb colours are kept');
   assert.deepEqual(r.committees.map(c => [c.installment, c.months, c.payoutTurn, c.startMonth]), [[0, 12, 1, ''], [100, 12, 1, '']]);
   assert.equal(r.investments[0].kind, 'Other');
@@ -200,5 +200,25 @@ test('storage full: the person is told instead of losing data silently', async (
   await page.fill('#f-amount', '10');
   await page.click('#sheet button[type="submit"]');
   assert.match(await page.textContent('#toast'), /Could not save/);
+  await context.close();
+});
+
+test('old "Cash in hand" name becomes CASH, and History rows lead with the description', async () => {
+  const data = baseData({
+    categories: [{ id: 'groc', name: 'Groceries', emoji: '🛒', color: '#2e9e5b' }],
+    entries: [
+      entry('expense', 500, new Date().toISOString().slice(0, 10), { accountId: 'cash', categoryId: 'groc', method: 'cash', note: 'Weekly shop' }),
+      entry('expense', 200, new Date().toISOString().slice(0, 10), { accountId: 'cash', categoryId: 'groc', method: 'cash', note: '' }),
+    ],
+  });
+  data.accounts.push({ id: 'wallet', name: 'My wallet', kind: 'cash', emoji: '👛', opening: 0 });
+  const { page, context } = await openApp(data);
+  assert.deepEqual(await page.evaluate(() => db.accounts.map(a => a.name)), ['HBL', 'CASH', 'My wallet'], 'only the old default name changes');
+  await page.click('.tabs button[data-tab="history"]');
+  const rows = await page.$$eval('#view .list li', lis => lis.map(li => [li.querySelector('.entry-name').textContent, li.querySelector('.small').textContent]));
+  const withNote = rows.find(r => r[0] === 'Weekly shop');
+  assert.ok(withNote, 'description is the big title');
+  assert.match(withNote[1], /^Groceries · CASH/, 'category moves to the small line');
+  assert.ok(rows.some(r => r[0] === 'Groceries'), 'no description: category stays the title');
   await context.close();
 });

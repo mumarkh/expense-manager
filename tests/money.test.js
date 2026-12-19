@@ -219,3 +219,43 @@ test('end to end: adding an expense and an ATM withdrawal through the screen', a
   assert.equal(r.cash, 15000);
   assert.match(r.home, /Rs 88,750/);
 });
+
+test('starting balances count as money available, so spending them is not overspending', async () => {
+  const d = baseData({ entries: [
+    entry('expense', 20000, '2026-01-05', { action: 'pos', method: 'pos', accountId: 'hbl', categoryId: 'groceries' }),
+  ] });
+  const r = await inApp(d, () => {
+    const range = periodRange('month', new Date(2026, 0, 15));
+    const f = flows(db.entries.filter(e => inRange(e, range)));
+    const a = available(range, f);
+    return { saved: f.saved, ...a, html: savedStat('Saved', f, a) };
+  });
+  assert.equal(r.saved, -20000, 'income minus spending is still shown honestly');
+  assert.equal(r.start, 105000);
+  assert.equal(r.left, 85000);
+  assert.equal(r.over, false);
+  assert.ok(!r.html.includes('neg'), 'not flagged red');
+  assert.ok(r.html.includes('Used from earlier money'));
+  assert.ok(r.html.includes('Rs 20,000') && !/[-−]\s*Rs/.test(r.html), 'shown without a minus sign');
+});
+
+test('next month starts with what was left, and overspending is only spending more than you had', async () => {
+  const d = baseData({ entries: [
+    entry('income', 50000, '2026-01-01', { source: 'salary', accountId: 'hbl' }),
+    entry('expense', 30000, '2026-01-10', { action: 'pos', method: 'pos', accountId: 'hbl', categoryId: 'home' }),
+    entry('transfer', 10000, '2026-01-11', { action: 'atm', method: 'atm', accountId: 'hbl', toAccountId: 'cash' }),
+    entry('lend', 5000, '2026-01-12', { accountId: 'hbl', personId: 'p1' }),
+    entry('expense', 200000, '2026-02-03', { action: 'pos', method: 'pos', accountId: 'hbl', categoryId: 'renovation' }),
+  ], people: [{ id: 'p1', name: 'Ali' }] });
+  const r = await inApp(d, () => {
+    const range = periodRange('month', new Date(2026, 1, 15));
+    const f = flows(db.entries.filter(e => inRange(e, range)));
+    const a = available(range, f);
+    return { ...a, html: savedStat('Saved', f, a), before: available(periodRange('month', new Date(2025, 11, 1)), flows([])).start };
+  });
+  assert.equal(r.start, 105000 + 50000 - 30000 - 5000, 'ATM moves cancel out, lending leaves the accounts');
+  assert.equal(r.left, 120000 - 200000);
+  assert.equal(r.over, true);
+  assert.ok(r.html.includes('neg'));
+  assert.equal(r.before, 0, 'months before the start date have no starting money');
+});

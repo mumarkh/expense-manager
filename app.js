@@ -150,7 +150,7 @@ const Store = {
   empty() {
     return {
       version: DATA_VERSION,
-      accounts: [{ id: 'cash', name: 'Cash in hand', kind: 'cash', emoji: '💵', opening: 0 }],
+      accounts: [{ id: 'cash', name: 'CASH', kind: 'cash', emoji: '💵', opening: 0 }],
       categories: DEFAULT_CATEGORIES.map(c => ({ ...c })),
       entries: [],
       people: [],
@@ -206,7 +206,9 @@ const stamp = v => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v.sl
 function sanitize(d, out) {
   const accounts = list(d.accounts).map(a => {
     const kind = a.kind === 'cash' ? 'cash' : 'bank';
-    const acc = { id: idOf(a.id), name: txt(a.name, 60).trim() || (kind === 'cash' ? 'Cash in hand' : 'Bank'), kind,
+    let name = txt(a.name, 60).trim();
+    if (kind === 'cash' && name === 'Cash in hand') name = 'CASH'; // old default name
+    const acc = { id: idOf(a.id), name: name || (kind === 'cash' ? 'CASH' : 'Bank'), kind,
       emoji: txt(a.emoji, 8) || (kind === 'cash' ? '💵' : '🏦'), opening: round2(numIn(a.opening, -MAX_AMOUNT, MAX_AMOUNT, 0)) };
     const number = txt(a.number, 20).replace(/\D/g, '').slice(-4);
     if (number) acc.number = number;
@@ -261,7 +263,7 @@ function migrateV1(d) {
   const oldAccounts = list(d.accounts);
   let accounts = oldAccounts.length
     ? oldAccounts.map(a => ({ ...a, kind: a.kind || (a.id === 'cash' ? 'cash' : 'bank') }))
-    : [{ id: 'bank', name: 'Bank', kind: 'bank', emoji: '🏦', opening: st.openingBalance || 0 }, { id: 'cash', name: 'Cash in hand', kind: 'cash', emoji: '💵', opening: 0 }];
+    : [{ id: 'bank', name: 'Bank', kind: 'bank', emoji: '🏦', opening: st.openingBalance || 0 }, { id: 'cash', name: 'CASH', kind: 'cash', emoji: '💵', opening: 0 }];
   const entries = list(d.entries);
   const first = accounts[0].id;
   const kindOf = id => (accounts.find(a => a.id === id) || {}).kind;
@@ -321,6 +323,45 @@ const totalInAccounts = () => sum(db.accounts, a => accountBalance(a.id));
 
 const byType = (list, type) => sum(list.filter(e => e.type === type));
 
+/** How an entry changes the total across all accounts (transfers between own accounts cancel out). */
+const netChange = e => CREDIT_TYPES.includes(e.type) ? e.amount : DEBIT_TYPES.includes(e.type) ? -e.amount : 0;
+
+/** Money in all accounts when period `r` began: starting balances plus everything before it. */
+function moneyAtStart(r) {
+  const from = isoDate(r.start);
+  const opening = (db.settings.openingDate || today()) < isoDate(r.end) ? sum(db.accounts, a => Number(a.opening) || 0) : 0;
+  return opening + sum(db.entries.filter(e => e.date < from), netChange);
+}
+
+/** Money you had for period `r` (start + income) against what was spent. Overspent only if spending beat that. */
+function available(r, f) {
+  const start = moneyAtStart(r);
+  const left = start + f.income - f.spent;
+  return { start, left, over: left < 0 };
+}
+
+/** The Saved stat: red only when spending was more than the money available, not just more than this period's income. */
+function savedStat(label, f, a, extra = '') {
+  if (f.saved < 0 && !a.over) {
+    // Spending came out of money you already had: not a loss, so no minus sign or red.
+    return stat('Used from earlier money', money(-f.saved), extra || '<div class="small muted">Spent more than this period\'s income, covered by money you already had</div>', 'big');
+  }
+  let note = extra;
+  if (!note && a.over) note = '<div class="small bad">Spent more than you had</div>';
+  else if (!note && f.income) note = `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>`;
+  return stat(label, money(f.saved), note, 'big ' + (a.over ? 'neg' : ''));
+}
+
+/** Start of period + income − spent = left. */
+function availableList(a, f, startLabel) {
+  return `<ul class="list avail">
+    <li><div class="grow">${startLabel}</div><span class="amt">${money(a.start)}</span></li>
+    <li><div class="grow">+ Income</div><span class="amt good">${money(f.income)}</span></li>
+    <li><div class="grow">− Spent</div><span class="amt">${money(f.spent)}</span></li>
+    <li><div class="grow title">Left after spending</div><span class="amt title ${a.over ? 'bad' : ''}">${money(a.left)}</span></li>
+  </ul>`;
+}
+
 /** Income, spending and where the savings went, for a list of entries. */
 function flows(list) {
   const income = byType(list, 'income');
@@ -336,7 +377,7 @@ function flows(list) {
 function byCategory(list) {
   const map = new Map();
   for (const e of list) if (e.type === 'expense') map.set(e.categoryId, (map.get(e.categoryId) || 0) + e.amount);
-  return [...map.entries()].map(([id, amount]) => ({ cat: catById(id), amount })).sort((a, b) => b.amount - a.amount);
+  return [...map.entries()].map(([id, amount]) => ({ id: id ?? '', cat: catById(id), amount })).sort((a, b) => b.amount - a.amount);
 }
 
 function personSummary(p) {
@@ -399,16 +440,25 @@ function entryTitle(e) {
     default: return { emoji: '❔', name: e.type };
   }
 }
-function entrySub(e) {
-  const parts = [];
+function entrySub(e, lead) {
+  const parts = lead ? [lead] : [];
   if (e.type === 'transfer' && e.method === 'atm') parts.push(`${accById(e.accountId).name} → ${accById(e.toAccountId).name}`);
   else if (e.accountId && e.type !== 'transfer') parts.push(accById(e.accountId).name);
   if (e.type === 'expense' && e.method && e.method !== 'cash') parts.push(METHOD_LABEL[e.method]);
-  parts.push(e.note || shortDate(e.date));
+  if (!lead) parts.push(shortDate(e.date));
   return parts.join(' · ');
 }
+/** Date heading for a day's entries, with that day's money in and out. */
+function dayHead(date, inAmt, outAmt, outLabel) {
+  const parts = [];
+  if (inAmt) parts.push(`<span class="good">In ${money(inAmt)}</span>`);
+  if (outAmt || !inAmt) parts.push(`<span>${esc(outLabel)} ${money(outAmt)}</span>`);
+  return `<div class="day-head"><span>${esc(prettyDate(date))}</span><span class="day-total">${parts.join('<span aria-hidden="true"> · </span>')}</span></div>`;
+}
+
 function entryRow(e, accId) {
   const t = entryTitle(e);
+  const note = (e.note || '').trim(); // the description leads; the category drops to the small line
   let d, cls;
   if (accId) { d = delta(e, accId); cls = d > 0 ? 'good' : ''; }
   else if (e.type === 'income') { d = e.amount; cls = 'good'; }
@@ -417,7 +467,7 @@ function entryRow(e, accId) {
   const txt = d > 0 ? '+' + money(d) : d < 0 ? '-' + money(-d) : money(e.amount);
   return `<li class="tap" data-edit="${esc(e.id)}">
     <div class="emoji">${esc(t.emoji)}</div>
-    <div class="grow"><div class="title">${esc(t.name)}</div><div class="small muted title">${esc(entrySub(e))}</div></div>
+    <div class="grow"><div class="title entry-name">${esc(note || t.name)}</div><div class="small muted title">${esc(entrySub(e, note ? t.name : ''))}</div></div>
     <span class="amt ${cls}">${txt}</span></li>`;
 }
 const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -444,7 +494,7 @@ function render() {
 function savingsBreakdown(f) {
   const row = (label, v, hint) => `<li><div class="grow"><div>${label}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div><span class="amt ${v < 0 ? 'bad' : ''}">${money(v)}</span></li>`;
   return `<ul class="list">
-    ${row(f.kept >= 0 ? 'Kept in your accounts' : 'Taken from your accounts', f.kept)}
+    ${f.kept >= 0 ? row('Kept in your accounts', f.kept) : row('Taken from your accounts', -f.kept, 'money you already had')}
     ${f.committees ? (f.committees > 0 ? row('Into committees', f.committees) : row('Committee payout received', f.committees, 'you pay this back in later installments')) : ''}
     ${f.lending ? row('Lent out (net)', f.lending, f.lending < 0 ? 'more came back than went out' : '') : ''}
     ${f.invested ? row('Into investments', f.invested) : ''}
@@ -456,6 +506,7 @@ const VIEWS = {
     const r = periodRange('month', new Date());
     const month = db.entries.filter(e => inRange(e, r));
     const f = flows(month);
+    const av = available(r, f);
     const cats = byCategory(month).slice(0, 3);
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
@@ -472,15 +523,16 @@ const VIEWS = {
         <div class="stats">
           ${stat('Income', money(f.income))}
           ${stat('Spent', money(f.spent))}
-          ${stat('Saved (income − spent)', money(f.saved), f.income ? `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}
+          ${savedStat('Saved (income − spent)', f, av)}
         </div>
+        ${availableList(av, f, 'Money at start of month')}
       </div>
       <div class="card">
-        <h2>Top spending this month</h2>
-        ${cats.length ? `<ul class="list">${cats.map(({ cat, amount }) => `
-          <li><div class="emoji">${esc(cat.emoji)}</div>
+        <div class="row between"><h2>Top spending this month</h2>${cats.length ? '<button class="btn small secondary" data-seeall>See all</button>' : ''}</div>
+        ${cats.length ? `<ul class="list">${cats.map(({ id, cat, amount }) => `
+          <li class="tap" data-spend="cat:${esc(id)}" data-period="home"><div class="emoji">${esc(cat.emoji)}</div>
             <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
-            <div class="bar"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div></div></li>`).join('')}</ul>`
+            <div class="bar"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div></div><span class="muted">›</span></li>`).join('')}</ul>`
           : `<div class="empty">No expenses yet this month.<br>Tap <b>+</b> to add one.</div>`}
       </div>
       <div class="card">
@@ -506,7 +558,8 @@ const VIEWS = {
         ${acc !== 'all' ? `<div class="row between small"><span class="muted">Balance now</span><span class="amt">${money(accountBalance(acc))}</span></div>` : ''}
       </div>
       ${items.length ? [...groups.entries()].map(([date, list]) => `
-        <div class="day-head">${esc(prettyDate(date))}</div>
+        ${dayHead(date, acc === 'all' ? byType(list, 'income') : sum(list, e => Math.max(0, delta(e, acc))),
+          acc === 'all' ? byType(list, 'expense') : sum(list, e => Math.max(0, -delta(e, acc))), acc === 'all' ? 'Spent' : 'Out')}
         <div class="card" style="padding:4px 14px"><ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul></div>`).join('')
         : '<div class="empty">No entries in this month.</div>'}`;
   },
@@ -516,6 +569,7 @@ const VIEWS = {
     const r = periodRange(k, ui.reportAnchor);
     const items = db.entries.filter(e => inRange(e, r));
     const f = flows(items);
+    const av = available(r, f);
     const prevR = periodRange(k, shiftAnchor(k, ui.reportAnchor, -1));
     const prevSpent = byType(db.entries.filter(e => inRange(e, prevR)), 'expense');
     const change = prevSpent > 0 ? ((f.spent - prevSpent) / prevSpent) * 100 : null;
@@ -537,7 +591,7 @@ const VIEWS = {
     const group = keyFn => { const m = new Map(); for (const e of expenses) { const key = keyFn(e); m.set(key, (m.get(key) || 0) + e.amount); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
     const byMethod = group(e => e.method || 'other');
     const byAcc = group(e => e.accountId);
-    const shareList = rows => `<ul class="list">${rows.map(([label, v]) => `<li><div class="grow title">${label}</div><span class="small muted">${Math.round((v / f.spent) * 100)}%</span><span class="amt">${money(v)}</span></li>`).join('')}</ul>`;
+    const shareList = rows => `<ul class="list">${rows.map(([label, v, key]) => `<li class="tap" data-spend="${esc(key)}"><div class="grow title">${label}</div><span class="small muted">${Math.round((v / f.spent) * 100)}%</span><span class="amt">${money(v)}</span><span class="muted">›</span></li>`).join('')}</ul>`;
 
     return `
       <div class="seg">${['week', 'month', 'year'].map(x => `<button data-kind="${x}" class="${x === k ? 'active' : ''}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
@@ -546,8 +600,9 @@ const VIEWS = {
         <div class="stats">
           ${stat('Income', money(f.income))}
           ${stat('Spent', money(f.spent), change !== null ? `<div class="small ${change > 0 ? 'bad' : 'good'}">${pct(change)} vs previous ${k}</div>` : '')}
-          ${stat('Saved', money(f.saved), f.income ? `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}
+          ${savedStat('Saved', f, av)}
         </div>
+        ${availableList(av, f, `Money at start of ${k}`)}
         ${f.income > 0 ? `<div class="small muted" style="margin-top:10px">Income split</div>
           <div class="bar" style="height:14px;display:flex"><div style="width:${Math.min(100, (f.spent / f.income) * 100)}%;background:var(--danger);border-radius:0"></div><div style="width:${Math.max(0, (f.saved / f.income) * 100)}%;background:var(--good);border-radius:0"></div></div>
           <div class="row between small muted"><span>Spent ${Math.round((f.spent / f.income) * 100)}%</span><span>Saved ${Math.round((Math.max(0, f.saved) / f.income) * 100)}%</span></div>` : ''}
@@ -560,22 +615,23 @@ const VIEWS = {
         <div class="chart-labels">${buckets.map(b => `<span>${esc(b.label)}</span>`).join('')}</div>
         <div class="small muted" style="margin-top:6px">Highest: ${money(maxB)}</div>
       </div>
-      <div class="card">
+      <div class="card" id="where-money">
         <h2>Where the money went</h2>
-        ${cats.length ? `<ul class="list">${cats.map(({ cat, amount }) => `
-          <li><div class="emoji">${esc(cat.emoji)}</div>
+        ${cats.length ? `<ul class="list">${cats.map(({ id, cat, amount }) => `
+          <li class="tap" data-spend="cat:${esc(id)}"><div class="emoji">${esc(cat.emoji)}</div>
             <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
             <div class="row"><div class="bar grow"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div>
-            <span class="small muted" style="width:40px;text-align:right">${Math.round((amount / f.spent) * 100)}%</span></div></div></li>`).join('')}</ul>`
+            <span class="small muted" style="width:40px;text-align:right">${Math.round((amount / f.spent) * 100)}%</span></div></div><span class="muted">›</span></li>`).join('')}</ul>`
           : '<div class="empty">No expenses in this period.</div>'}
       </div>
-      ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [esc(METHOD_LABEL[m] || m), v]))}</div>
-      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v]))}</div>` : ''}`;
+      ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [esc(METHOD_LABEL[m] || m), v, 'method:' + m]))}</div>
+      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v, 'acc:' + (id ?? '')]))}</div>` : ''}`;
   },
 
   invest() {
     const r = periodRange('month', ui.savAnchor);
     const f = flows(db.entries.filter(e => inRange(e, r)));
+    const av = available(r, f);
     const lend = lendingOutstanding(), com = committeesNet(), inv = investmentsValue(), acc = totalInAccounts();
     const people = db.people.map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
     const coms = db.committees.map(c => ({ c, s: committeeSummary(c) }));
@@ -594,7 +650,8 @@ const VIEWS = {
       </div>
       <div class="card">
         <div class="period-nav" style="margin-top:0"><button data-sav="-1" aria-label="Previous month">‹</button><strong>Saved in ${esc(r.label)}</strong><button data-sav="1" aria-label="Next month">›</button></div>
-        <div class="stats">${stat('Income', money(f.income))}${stat('Spent', money(f.spent))}${stat('Saved', money(f.saved), f.writeoff ? `<div class="small muted">after ${money(f.writeoff)} written off</div>` : '', 'big ' + (f.saved < 0 ? 'neg' : ''))}</div>
+        <div class="stats">${stat('Income', money(f.income))}${stat('Spent', money(f.spent))}${savedStat('Saved', f, av, f.writeoff ? `<div class="small muted">after ${money(f.writeoff)} written off</div>` : '')}</div>
+        ${availableList(av, f, 'Money at start of month')}
         ${savingsBreakdown(f)}
       </div>
 
@@ -676,8 +733,14 @@ const VIEWS = {
 
 /* ---------------- Sheets ---------------- */
 
+// A sheet opened from another sheet (an entry opened from a spending list) sets sheetParent,
+// so closing it brings the list back instead of closing everything.
+let sheetParent = null;
+// An open sheet owns one browser history entry, so the phone's back gesture closes it instead of leaving the app.
+let sheetPopPending = false;
 function openSheet(html, onMount) {
   const s = $('#sheet');
+  if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
   s.onclick = null; s.onsubmit = null; s.oninput = null;
   s.innerHTML = html;
   s.hidden = false; $('#sheet-backdrop').hidden = false;
@@ -685,10 +748,70 @@ function openSheet(html, onMount) {
   document.body.style.overflow = 'hidden';
   onMount && onMount(s);
 }
-function closeSheet() {
+function closeSheet(fromBack = false) {
   $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
   $('#sheet').innerHTML = '';
   document.body.style.overflow = '';
+  const parent = sheetParent;
+  sheetParent = null;
+  if (parent) { parent(); return; }
+  if (!fromBack && history.state && history.state.sheet) { sheetPopPending = true; history.back(); }
+}
+window.addEventListener('popstate', () => {
+  if (sheetPopPending) {
+    // Our own history.back() after closing a sheet in code. If another sheet opened meanwhile, give it an entry.
+    sheetPopPending = false;
+    if (!$('#sheet').hidden) history.pushState({ sheet: true }, '');
+  } else if (!$('#sheet').hidden) closeSheet(true);
+});
+
+/* ----- Spending list behind a category, payment method or account ----- */
+
+const SPEND_BY = {
+  cat: { match: (e, k) => String(e.categoryId ?? '') === k, title: k => { const c = catById(k); return `${c.emoji} ${c.name}`; } },
+  method: { match: (e, k) => (e.method || 'other') === k, title: k => METHOD_LABEL[k] || k },
+  acc: { match: (e, k) => String(e.accountId ?? '') === k, title: k => { const a = accById(k); return `${a.emoji} ${a.name}`; } },
+};
+/** q = { by: 'cat' | 'method' | 'acc', key, kind: 'week' | 'month' | 'year', anchor: Date, scroll } */
+function spendDetail(q) {
+  const by = SPEND_BY[q.by]; if (!by) return;
+  const r = periodRange(q.kind, q.anchor);
+  const all = db.entries.filter(e => e.type === 'expense' && inRange(e, r));
+  const items = sortNewest(all.filter(e => by.match(e, q.key)));
+  const total = sum(items), spent = sum(all);
+  const share = spent > 0 ? Math.round((total / spent) * 100) : 0;
+  const groups = new Map();
+  for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
+  let months = '';
+  if (q.kind === 'year' && items.length) {
+    const vals = MONTHS.map((_, m) => sum(items.filter(e => inRange(e, { start: new Date(r.start.getFullYear(), m, 1), end: new Date(r.start.getFullYear(), m + 1, 1) }))));
+    const max = Math.max(...vals);
+    months = `<div class="small muted" style="margin-top:12px">By month</div>
+      <div class="chart" style="height:80px">${vals.map((v, m) => `<div class="col" title="${esc(MONTHS[m] + ': ' + money(v))}"><div class="b ${v ? '' : 'zero'}" style="height:${max ? (v / max) * 100 : 0}%"></div></div>`).join('')}</div>
+      <div class="chart-labels">${MONTHS.map(m => `<span>${esc(m[0])}</span>`).join('')}</div>`;
+  }
+  openSheet(`
+    <div class="row between"><h3 style="margin:0">${esc(by.title(q.key))}</h3><button class="btn small secondary" data-close aria-label="Close">✕</button></div>
+    <div class="small muted" style="margin-top:4px">${esc(r.label)}</div>
+    <div class="stats" style="margin-top:12px">
+      ${stat('Spent', money(total), `<div class="small muted">${share}% of spending · ${items.length} ${items.length === 1 ? 'entry' : 'entries'}</div>`, 'big solo')}
+    </div>
+    ${months}
+    ${items.length ? [...groups.entries()].map(([date, list]) => `
+      ${dayHead(date, 0, sum(list), 'Spent')}
+      <ul class="list">${list.map(e => entryRow(e)).join('')}</ul>`).join('')
+      : '<div class="empty">No expenses here any more.</div>'}
+    <div class="btn-row"><button class="btn secondary" data-close>Close</button></div>`, s => {
+    if (q.scroll) s.scrollTop = q.scroll;
+    s.onclick = ev => {
+      const b = ev.target.closest('button,[data-edit]'); if (!b) return;
+      if (b.dataset.edit) {
+        const e = db.entries.find(x => x.id === b.dataset.edit); if (!e) return;
+        sheetParent = () => spendDetail({ ...q, scroll: s.scrollTop });
+        entryForm(e);
+      } else if ('close' in b.dataset) closeSheet();
+    };
+  });
 }
 const chipRow = (field, items, selected) => `<div class="chips">${items.map(x => `<button type="button" class="chip ${x.id === selected ? 'active' : ''}" data-set="${field}" data-v="${esc(x.id)}">${x.emoji ? esc(x.emoji) + ' ' : ''}${esc(x.name)}</button>`).join('')}</div>`;
 
@@ -867,7 +990,7 @@ function setupForm(firstRun) {
         ${rows.map((r, i) => `
           <div class="row" style="align-items:flex-end">
             <div class="field grow"><label>${r.kind === 'cash' ? '💵 Cash' : '🏦 Bank account ' + (rows.slice(0, i + 1).filter(x => x.kind === 'bank').length)}</label>
-              <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'Cash in hand' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
+              <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'CASH' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
             <div class="field" style="width:38%"><label>Balance today</label><input data-i="${i}" data-k="opening" inputmode="decimal" placeholder="Rs 0" value="${esc(r.opening)}"></div>
             ${r.kind === 'bank' && !r.id && rows.filter(x => x.kind === 'bank').length > 1 ? `<button type="button" class="btn small danger" data-rm="${i}" style="margin-bottom:12px" aria-label="Remove">✕</button>` : ''}
           </div>`).join('')}
@@ -896,7 +1019,7 @@ function setupForm(firstRun) {
       for (const r of keep) {
         r.opening = parseSigned(r.opening);
         if (r.opening === null) { toast('Check the balances'); return; }
-        r.name = String(r.name).trim() || (r.kind === 'cash' ? 'Cash in hand' : '');
+        r.name = String(r.name).trim() || (r.kind === 'cash' ? 'CASH' : '');
         if (!r.name) { toast('Give each bank account a name'); return; }
       }
       for (const r of keep) {
@@ -1254,6 +1377,11 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#she
 
 const VIEW_ACTIONS = {
   edit: v => entryForm(db.entries.find(e => e.id === v)),
+  spend: (v, el) => {
+    const i = v.indexOf(':'), home = el.dataset.period === 'home';
+    spendDetail({ by: v.slice(0, i), key: v.slice(i + 1), kind: home ? 'month' : ui.reportKind, anchor: home ? new Date() : new Date(ui.reportAnchor) });
+  },
+  seeall: () => { ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); $('#where-money')?.scrollIntoView(); },
   go: v => { ui.tab = v; render(); window.scrollTo(0, 0); },
   accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
   histacc: v => { ui.historyAcc = v; render(); },
@@ -1281,9 +1409,9 @@ const VIEW_ACTIONS = {
   },
 };
 $('#view').addEventListener('click', ev => {
-  const el = ev.target.closest('[data-edit],[data-go],[data-accview],[data-histacc],[data-hist],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-export],[data-import],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-export],[data-import],[data-wipe]');
   if (!el) return;
-  for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k]); return; }
+  for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
 $('#view').addEventListener('change', ev => {
   if (ev.target.id === 'import-file' && ev.target.files[0]) { importBackup(ev.target.files[0]); ev.target.value = ''; }
@@ -1291,6 +1419,7 @@ $('#view').addEventListener('change', ev => {
 
 /* ---------------- Start ---------------- */
 
+if (history.state && history.state.sheet) history.replaceState(null, ''); // reloaded with a sheet open
 try { const raw = JSON.parse(localStorage.getItem(STORE_KEY)); if (raw && (raw.version || 1) < DATA_VERSION) persist(); } catch (e) { /* nothing saved yet */ } // keep migrated data
 render();
 
