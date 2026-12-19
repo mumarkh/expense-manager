@@ -146,7 +146,7 @@ const Store = {
   empty() {
     return {
       version: DATA_VERSION,
-      accounts: [{ id: 'cash', name: 'Cash in hand', kind: 'cash', emoji: '💵', opening: 0 }],
+      accounts: [{ id: 'cash', name: 'CASH', kind: 'cash', emoji: '💵', opening: 0 }],
       categories: DEFAULT_CATEGORIES.map(c => ({ ...c })),
       entries: [],
       people: [],
@@ -202,7 +202,9 @@ const stamp = v => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v.sl
 function sanitize(d, out) {
   const accounts = list(d.accounts).map(a => {
     const kind = a.kind === 'cash' ? 'cash' : 'bank';
-    const acc = { id: idOf(a.id), name: txt(a.name, 60).trim() || (kind === 'cash' ? 'Cash in hand' : 'Bank'), kind,
+    let name = txt(a.name, 60).trim();
+    if (kind === 'cash' && name === 'Cash in hand') name = 'CASH'; // old default name
+    const acc = { id: idOf(a.id), name: name || (kind === 'cash' ? 'CASH' : 'Bank'), kind,
       emoji: txt(a.emoji, 8) || (kind === 'cash' ? '💵' : '🏦'), opening: round2(numIn(a.opening, -MAX_AMOUNT, MAX_AMOUNT, 0)) };
     const number = txt(a.number, 20).replace(/\D/g, '').slice(-4);
     if (number) acc.number = number;
@@ -257,7 +259,7 @@ function migrateV1(d) {
   const oldAccounts = list(d.accounts);
   let accounts = oldAccounts.length
     ? oldAccounts.map(a => ({ ...a, kind: a.kind || (a.id === 'cash' ? 'cash' : 'bank') }))
-    : [{ id: 'bank', name: 'Bank', kind: 'bank', emoji: '🏦', opening: st.openingBalance || 0 }, { id: 'cash', name: 'Cash in hand', kind: 'cash', emoji: '💵', opening: 0 }];
+    : [{ id: 'bank', name: 'Bank', kind: 'bank', emoji: '🏦', opening: st.openingBalance || 0 }, { id: 'cash', name: 'CASH', kind: 'cash', emoji: '💵', opening: 0 }];
   const entries = list(d.entries);
   const first = accounts[0].id;
   const kindOf = id => (accounts.find(a => a.id === id) || {}).kind;
@@ -434,12 +436,12 @@ function entryTitle(e) {
     default: return { emoji: '❔', name: e.type };
   }
 }
-function entrySub(e) {
-  const parts = [];
+function entrySub(e, lead) {
+  const parts = lead ? [lead] : [];
   if (e.type === 'transfer' && e.method === 'atm') parts.push(`${accById(e.accountId).name} → ${accById(e.toAccountId).name}`);
   else if (e.accountId && e.type !== 'transfer') parts.push(accById(e.accountId).name);
   if (e.type === 'expense' && e.method && e.method !== 'cash') parts.push(METHOD_LABEL[e.method]);
-  parts.push(e.note || shortDate(e.date));
+  if (!lead) parts.push(shortDate(e.date));
   return parts.join(' · ');
 }
 /** Date heading for a day's entries, with that day's money in and out. */
@@ -452,6 +454,7 @@ function dayHead(date, inAmt, outAmt, outLabel) {
 
 function entryRow(e, accId) {
   const t = entryTitle(e);
+  const note = (e.note || '').trim(); // the description leads; the category drops to the small line
   let d, cls;
   if (accId) { d = delta(e, accId); cls = d > 0 ? 'good' : ''; }
   else if (e.type === 'income') { d = e.amount; cls = 'good'; }
@@ -460,7 +463,7 @@ function entryRow(e, accId) {
   const txt = d > 0 ? '+' + money(d) : d < 0 ? '-' + money(-d) : money(e.amount);
   return `<li class="tap" data-edit="${esc(e.id)}">
     <div class="emoji">${esc(t.emoji)}</div>
-    <div class="grow"><div class="title">${esc(t.name)}</div><div class="small muted title">${esc(entrySub(e))}</div></div>
+    <div class="grow"><div class="title entry-name">${esc(note || t.name)}</div><div class="small muted title">${esc(entrySub(e, note ? t.name : ''))}</div></div>
     <span class="amt ${cls}">${txt}</span></li>`;
 }
 const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -983,7 +986,7 @@ function setupForm(firstRun) {
         ${rows.map((r, i) => `
           <div class="row" style="align-items:flex-end">
             <div class="field grow"><label>${r.kind === 'cash' ? '💵 Cash' : '🏦 Bank account ' + (rows.slice(0, i + 1).filter(x => x.kind === 'bank').length)}</label>
-              <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'Cash in hand' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
+              <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'CASH' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
             <div class="field" style="width:38%"><label>Balance today</label><input data-i="${i}" data-k="opening" inputmode="decimal" placeholder="Rs 0" value="${esc(r.opening)}"></div>
             ${r.kind === 'bank' && !r.id && rows.filter(x => x.kind === 'bank').length > 1 ? `<button type="button" class="btn small danger" data-rm="${i}" style="margin-bottom:12px" aria-label="Remove">✕</button>` : ''}
           </div>`).join('')}
@@ -1012,7 +1015,7 @@ function setupForm(firstRun) {
       for (const r of keep) {
         r.opening = parseSigned(r.opening);
         if (r.opening === null) { toast('Check the balances'); return; }
-        r.name = String(r.name).trim() || (r.kind === 'cash' ? 'Cash in hand' : '');
+        r.name = String(r.name).trim() || (r.kind === 'cash' ? 'CASH' : '');
         if (!r.name) { toast('Give each bank account a name'); return; }
       }
       for (const r of keep) {
