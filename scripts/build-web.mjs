@@ -1,0 +1,9 @@
+// Copies the PWA files into www/, which Capacitor bundles into the Android app.
+// The web app itself has no build step; this only picks the files the app needs.
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
+
+const FILES = ['index.html', 'app.js', 'styles.css', 'manifest.webmanifest', 'sw.js', 'icons'];
+rmSync('www', { recursive: true, force: true });
+mkdirSync('www');
+for (const f of FILES) cpSync(f, `www/${f}`, { recursive: true });
+console.log('Copied web app to www/');

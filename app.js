@@ -21,6 +21,10 @@
    ============================================================ */
 
 const STORE_KEY = 'expense-manager-v1';
+
+// Running inside the Android app (Capacitor) rather than a browser.
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const nativePlugin = name => (NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || null;
 const DATA_VERSION = 2;
 
 const DEFAULT_CATEGORIES = [
@@ -1317,6 +1321,7 @@ function investmentDetail(id) {
 async function exportBackup() {
   const json = JSON.stringify({ app: 'expense-manager', ...db, exportedAt: new Date().toISOString() }, null, 2);
   const name = `expense-backup-${today()}.json`;
+  if (NATIVE) { await exportBackupNative(json, name); return; }
   const file = new File([json], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: 'Expense Manager backup' }); return; }
@@ -1327,6 +1332,20 @@ async function exportBackup() {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast('Backup saved');
+}
+
+// The Android WebView cannot download files, so write the backup to the app's
+// cache and open the Android share sheet (Google Drive, Files, WhatsApp...).
+async function exportBackupNative(json, name) {
+  const fs = nativePlugin('Filesystem'), share = nativePlugin('Share');
+  if (!fs || !share) { alert('Saving a backup is not available on this device.'); return; }
+  try {
+    const { uri } = await fs.writeFile({ path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
+    await share.share({ title: 'Expense Manager backup', files: [uri], dialogTitle: 'Save backup to' });
+  } catch (e) {
+    if (/cancel/i.test(String(e && e.message))) return;
+    alert('Could not save the backup: ' + (e && e.message ? e.message : e));
+  }
 }
 
 function importBackup(file) {
@@ -1467,6 +1486,16 @@ function afterSplash() {
 })();
 
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// Android back button: close an open sheet, then go back to Home, then leave the app.
+const appPlugin = nativePlugin('App');
+if (appPlugin) {
+  appPlugin.addListener('backButton', () => {
+    if (!$('#sheet').hidden) closeSheet();
+    else if (ui.tab !== 'home') { ui.tab = 'home'; render(); window.scrollTo(0, 0); }
+    else appPlugin.exitApp();
+  });
+}
+// The Android app ships its files inside the APK, so it needs no service worker.
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW failed', err)));
 }
