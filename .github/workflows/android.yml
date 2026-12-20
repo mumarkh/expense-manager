@@ -31,6 +31,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Reuse downloaded Gradle and Maven packages between runs (fewer requests to Maven Central).
+          cache: gradle
       # The Ubuntu runner already ships the Android SDK (ANDROID_HOME); Gradle
       # downloads any missing platform itself.
       - run: npm install --no-audit --no-fund
