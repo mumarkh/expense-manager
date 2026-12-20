@@ -396,10 +396,10 @@ function savedStat(label, f, a, extra = '') {
 /** Start of period + income − spent = left. */
 function availableList(a, f, startLabel) {
   return `<ul class="list avail">
-    <li><div class="grow">${startLabel}</div><span class="amt">${money(a.start)}</span></li>
+    <li><div class="grow">${startLabel}</div>${secret('start', a.start, { neg: false })}</li>
     <li><div class="grow">+ Income</div><span class="amt good">${money(f.income)}</span></li>
     <li><div class="grow">− Spent</div><span class="amt">${money(f.spent)}</span></li>
-    <li><div class="grow title">Left after spending</div><span class="amt title ${a.over ? 'bad' : ''}">${money(a.left)}</span></li>
+    <li><div class="grow title">Left after spending</div>${secret('left', a.left, { neg: a.over })}</li>
   </ul>`;
 }
 
@@ -523,13 +523,52 @@ const stat = (label, value, extra = '', cls = '') => `<div class="stat ${cls}"><
 
 /* ---------------- Views ---------------- */
 
-const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date() };
+// Balances start hidden on every launch. `shown` holds the amounts revealed with their eye button.
+const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date(),
+  shown: new Set(), moneyKeys: [], banksOpen: false };
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
+const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'Lending, committees and investments', settings: 'Accounts, categories and backup' };
+// Icons are CSS masks (see .ic in styles.css), so views hold no <svg> elements.
+const ICON = { eye: '<i class="ic ic-eye"></i>', eyeOff: '<i class="ic ic-eye-off"></i>', close: '<i class="ic ic-close"></i>', chevron: '<i class="ic ic-chev"></i>' };
+const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+const isShown = key => ui.shown.has(key);
+/** An amount that stays masked until its eye button is tapped. */
+function secret(key, v, { neg = v < 0, cls = '' } = {}) {
+  ui.moneyKeys.push(key);
+  const on = isShown(key);
+  return `<span class="amt ${cls} ${on && neg ? 'bad' : ''} ${on ? '' : 'masked'}">${on ? money(v) : 'Rs ••••••'}</span>` +
+    `<button type="button" class="eye" data-reveal="${esc(key)}" aria-pressed="${on}" aria-label="${on ? 'Hide' : 'Show'} amount">${on ? ICON.eyeOff : ICON.eye}</button>`;
+}
+
+function renderTopbar() {
+  $('#title').textContent = ui.tab === 'home' ? greeting() : TITLES[ui.tab];
+  $('#subtitle').textContent = ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
+  const eye = $('#eye-all'), keys = ui.moneyKeys, allOn = keys.length > 0 && keys.every(isShown);
+  eye.hidden = keys.length === 0;
+  eye.innerHTML = allOn ? ICON.eyeOff : ICON.eye;
+  eye.setAttribute('aria-label', allOn ? 'Hide amounts' : 'Show amounts');
+}
 
 function render() {
-  $('#title').textContent = TITLES[ui.tab];
+  ui.moneyKeys = [];
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   $('#view').innerHTML = VIEWS[ui.tab]();
+  renderTopbar();
+}
+
+function moneyRows(accs) {
+  const row = a => `
+    <li class="tap" data-accview="${esc(a.id)}"><div class="emoji">${esc(a.emoji)}</div><div class="grow title">${esc(a.name)}</div>
+      ${secret('acc:' + a.id, accountBalance(a.id))}<span class="muted">›</span></li>`;
+  const banks = accs.filter(a => a.kind !== 'cash'), others = accs.filter(a => a.kind === 'cash');
+  if (!banks.length) return others.map(row).join('');
+  const open = ui.banksOpen;
+  return `
+    <li class="tap bank-group ${open ? 'open' : ''}" data-banks aria-expanded="${open}"><div class="emoji">🏦</div>
+      <div class="grow"><div class="title">Bank accounts</div><div class="small muted">${banks.length} account${banks.length === 1 ? '' : 's'}</div></div>
+      ${secret('banks', sum(banks, a => accountBalance(a.id)))}<span class="chev muted">${ICON.chevron}</span></li>
+    ${open ? `<li class="bank-sub"><ul class="list">${banks.map(row).join('')}</ul></li>` : ''}
+    ${others.map(row).join('')}`;
 }
 
 function savingsBreakdown(f) {
@@ -552,12 +591,10 @@ const VIEWS = {
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
     return `
-      <div class="card">
-        <h2>Your money</h2>
-        ${stat('Total in your accounts', money(totalInAccounts()), '', 'big solo')}
-        <ul class="list">${accs.map(a => { const v = accountBalance(a.id); return `
-          <li class="tap" data-accview="${esc(a.id)}"><div class="emoji">${esc(a.emoji)}</div><div class="grow title">${esc(a.name)}</div>
-            <span class="amt ${v < 0 ? 'bad' : ''}">${money(v)}</span><span class="muted">›</span></li>`; }).join('')}</ul>
+      <div class="card money-card">
+        <div class="money-label">Your money</div>
+        <div class="money-total">${secret('total', totalInAccounts())}</div>
+        <ul class="list money-list">${moneyRows(accs)}</ul>
       </div>
       <div class="card">
         <h2>${esc(r.label)}</h2>
@@ -596,7 +633,7 @@ const VIEWS = {
       <div class="card">
         <div class="row between"><span class="muted">${acc === 'all' ? 'Income' : 'Money in'}</span><span class="amt good">${money(inSum)}</span></div>
         <div class="row between"><span class="muted">${acc === 'all' ? 'Spent' : 'Money out'}</span><span class="amt">${money(outSum)}</span></div>
-        ${acc !== 'all' ? `<div class="row between small"><span class="muted">Balance now</span><span class="amt">${money(accountBalance(acc))}</span></div>` : ''}
+        ${acc !== 'all' ? `<div class="row between small"><span class="muted">Balance now</span><span class="row">${secret('acc:' + acc, accountBalance(acc))}</span></div>` : ''}
       </div>
       ${items.length ? [...groups.entries()].map(([date, list]) => `
         ${dayHead(date, acc === 'all' ? byType(list, 'income') : sum(list, e => Math.max(0, delta(e, acc))),
@@ -1429,6 +1466,20 @@ document.querySelector('.tabs').addEventListener('click', ev => {
   if (b) { ui.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }
 });
 $('#fab').addEventListener('click', () => entryForm(null));
+$('#eye-all').addEventListener('click', () => {
+  const keys = ui.moneyKeys;
+  if (keys.every(isShown)) keys.forEach(k => ui.shown.delete(k)); else keys.forEach(k => ui.shown.add(k));
+  render();
+});
+$('#close-app').innerHTML = ICON.close;
+// Hide every amount again when the app goes to the background.
+document.addEventListener('visibilitychange', () => { if (document.hidden && ui.shown.size) { ui.shown.clear(); render(); } });
+$('#close-app').addEventListener('click', () => {
+  const app = nativePlugin('App');
+  if (app) return app.exitApp();
+  window.close(); // works only for windows the browser lets a page close
+  setTimeout(() => toast('To close, swipe the app away from your recent apps'), 300);
+});
 $('#sheet-backdrop').addEventListener('click', closeSheet);
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 
@@ -1466,6 +1517,9 @@ const VIEW_ACTIONS = {
   },
 };
 $('#view').addEventListener('click', ev => {
+  const eye = ev.target.closest('[data-reveal]');
+  if (eye) { const k = eye.dataset.reveal; ui.shown.has(k) ? ui.shown.delete(k) : ui.shown.add(k); render(); return; }
+  if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
   const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-export],[data-import],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }

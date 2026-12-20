@@ -211,8 +211,11 @@ test('end to end: adding an expense and an ATM withdrawal through the screen', a
   await page.fill('#f-amount', '10000');
   await page.click('#sheet button[data-set="action"][data-v="atm"]');
   await page.click('#sheet button[type="submit"]');
+  const hidden = await page.innerText('#view');
+  await page.click('#eye-all'); // balances start hidden
   const r = await page.evaluate(() => ({ hbl: accountBalance('hbl'), cash: accountBalance('cash'), n: db.entries.length, home: document.querySelector('#view').innerText }));
   await context.close();
+  assert.doesNotMatch(hidden, /Rs 88,750/, 'balances are hidden until revealed');
   assert.deepEqual(errors, []);
   assert.equal(r.n, 2);
   assert.equal(r.hbl, 100000 - 1250.5 - 10000);
