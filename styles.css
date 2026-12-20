@@ -163,6 +163,11 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .chips.scroll .chip { flex: none; }
 .chip.swatch { width: 34px; height: 34px; padding: 0; }
 .chip.swatch.active { outline: 3px solid var(--text); }
+.icon-picker { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px 8px 8px; }
+.icon-group { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 8px 0 4px; }
+.icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.icon-opt { aspect-ratio: 1; min-width: 0; border: 1px solid transparent; border-radius: 10px; background: none; font-size: 1.35rem; line-height: 1; padding: 0; cursor: pointer; }
+.icon-opt.active { border-color: var(--brand); background: var(--brand-soft); }
 .hint.bad { color: var(--danger); }
 .seg button:disabled { opacity: .5; }
 .badge { margin-top: 4px; }
