@@ -65,10 +65,23 @@ jobs:
       - name: Rename APK
         run: cp android/app/build/outputs/apk/release/app-release.apk expense-manager.apk
 
+      # version.json tells installed apps that a newer build exists (see AppUpdaterPlugin.java).
+      - name: Write version.json
+        run: |
+          what=$(git log -1 --format=%s | sed -E 's/^Merge pull request #[0-9]+( from [^ ]+)?:? *//')
+          [ -n "$what" ] || what=$(git log -1 --format=%b | head -n1)
+          jq -n --argjson code "$APP_VERSION_CODE" --arg name "$APP_VERSION_NAME" \
+            --arg sha "$(sha256sum expense-manager.apk | cut -d' ' -f1)" \
+            --argjson size "$(stat -c %s expense-manager.apk)" --arg notes "$what" \
+            '{versionCode: $code, versionName: $name, sha256: $sha, size: $size, notes: $notes}' > version.json
+          cat version.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: expense-manager-apk
-          path: expense-manager.apk
+          path: |
+            expense-manager.apk
+            version.json
 
       - name: Publish to the android-latest release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_FILE != ''
@@ -80,6 +93,8 @@ jobs:
             git tag -f android-latest && git push -f origin android-latest
             gh release edit android-latest --title "Expense Manager for Android ($APP_VERSION_NAME)" --notes "$notes"
             gh release upload android-latest expense-manager.apk --clobber
+            # Upload version.json last, so phones never see a version whose APK is not there yet.
+            gh release upload android-latest version.json --clobber
           else
-            gh release create android-latest expense-manager.apk --title "Expense Manager for Android ($APP_VERSION_NAME)" --notes "$notes" --latest
+            gh release create android-latest expense-manager.apk version.json --title "Expense Manager for Android ($APP_VERSION_NAME)" --notes "$notes" --latest
           fi

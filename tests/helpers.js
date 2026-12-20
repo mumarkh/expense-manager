@@ -40,9 +40,10 @@ async function teardown() {
 /**
  * Opens the app in a fresh, empty browser profile.
  * `data` (optional) is put in localStorage first, as if saved earlier.
+ * `beforeLoad(page)` (optional) runs before the app loads, e.g. to add more init scripts.
  * Returns { page, errors, dialogs } where errors collects uncaught page errors.
  */
-async function openApp(data, { autoAccept = true } = {}) {
+async function openApp(data, { autoAccept = true, beforeLoad } = {}) {
   const { browser, url } = await setup();
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
@@ -54,6 +55,7 @@ async function openApp(data, { autoAccept = true } = {}) {
     sessionStorage.setItem('splashSeen', '1');
     if (seed !== null && !sessionStorage.getItem('seeded')) { localStorage.setItem(key, seed); sessionStorage.setItem('seeded', '1'); }
   }, [STORE_KEY, seed]);
+  if (beforeLoad) await beforeLoad(page);
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#view').children.length > 0);
   return { page, context, errors, dialogs };
