@@ -25,6 +25,11 @@ const STORE_KEY = 'expense-manager-v1';
 // Running inside the Android app (Capacitor) rather than a browser.
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const nativePlugin = name => (NATIVE && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) || null;
+// In-app updates for the Android app (see "App updates" below).
+const updater = nativePlugin('AppUpdater');
+// state: idle | checking | latest | available | downloading | permission | installing | error
+const upd = { state: 'idle', info: null, percent: -1, message: '', checkedAt: 0 };
+const UPDATE_STATES = ['available', 'downloading', 'permission', 'installing'];
 const DATA_VERSION = 2;
 
 const DEFAULT_CATEGORIES = [
@@ -591,7 +596,7 @@ const VIEWS = {
     const cats = byCategory(month).slice(0, 3);
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
-    return `
+    return `${updateCard()}
       <div class="card money-card">
         <div class="money-label">Your money</div>
         <div class="money-total">${secret(totalInAccounts())}${eyeButton('data-reveal')}</div>
@@ -797,11 +802,11 @@ const VIEWS = {
         <input type="file" id="import-file" accept="application/json,.json" hidden>
         <p class="small muted">${db.entries.length} entries · last change ${esc(new Date(db.updatedAt).toLocaleString())}</p>
       </div>
-      <div class="card">
+      ${updater ? updateSettingsCard() : `<div class="card">
         <h2>Install on your phone</h2>
         <p class="small muted" style="margin:0"><b>Android (Chrome):</b> menu ⋮ → <i>Install app</i> or <i>Add to Home screen</i>.<br>
         <b>iPhone (Safari):</b> Share button → <i>Add to Home Screen</i>.</p>
-      </div>
+      </div>`}
       <div class="card">
         <h2>Danger zone</h2>
         <button class="btn danger" data-wipe>Delete all data</button>
@@ -809,6 +814,101 @@ const VIEWS = {
       <p class="small muted" style="text-align:center">Expense Manager · v2</p>`;
   },
 };
+
+/* ---------------- App updates (Android) ---------------- */
+
+// The Android app is not on the Play Store, so it looks for a newer APK on the project's
+// GitHub release (version.json, written by the Android workflow) and installs it on request.
+// The browser version needs none of this: it refreshes itself through the service worker.
+
+function updateButtonLabel() {
+  if (upd.state === 'downloading') return upd.percent >= 0 ? `Downloading… ${upd.percent}%` : 'Downloading…';
+  if (upd.state === 'permission') return 'Continue update';
+  if (upd.state === 'installing') return 'Opening installer…';
+  return 'Update now';
+}
+
+function updateCard() {
+  if (!UPDATE_STATES.includes(upd.state) || !upd.info) return '';
+  const i = upd.info, busy = upd.state === 'downloading' || upd.state === 'installing';
+  return `
+      <div class="card update-card" id="update-card">
+        <div class="row"><div class="emoji">⬆️</div>
+          <div class="grow"><div class="title">New version ${esc(i.versionName)} is ready</div>
+            ${i.notes ? `<div class="small muted">${esc(i.notes)}</div>` : ''}</div></div>
+        <button class="btn" data-update ${busy ? 'disabled' : ''}>${updateButtonLabel()}</button>
+        <p class="small muted update-hint">${upd.state === 'permission'
+          ? 'Allow <b>Install unknown apps</b> for Expense Manager, then come back here.'
+          : 'Your entries and settings stay as they are.'}</p>
+      </div>`;
+}
+
+function updateSettingsCard() {
+  const status = {
+    checking: 'Checking…',
+    latest: 'You have the latest version.',
+    error: esc(upd.message),
+  }[upd.state] || (UPDATE_STATES.includes(upd.state) && upd.info ? `Version ${esc(upd.info.versionName)} is available.` : '');
+  return `
+      <div class="card">
+        <h2>App updates</h2>
+        <div class="row between small"><span class="muted">Installed version</span><span>${esc(upd.current || '…')}</span></div>
+        ${status ? `<p class="small ${upd.state === 'error' ? 'bad' : 'muted'}">${status}</p>` : ''}
+        <div class="btn-row">${UPDATE_STATES.includes(upd.state)
+          ? `<button class="btn" data-update ${upd.state === 'downloading' ? 'disabled' : ''}>${updateButtonLabel()}</button>`
+          : `<button class="btn secondary" data-checkupdate ${upd.state === 'checking' ? 'disabled' : ''}>Check for updates</button>`}</div>
+        <p class="small muted">The app checks by itself each time you open it. Updating keeps all your data.</p>
+      </div>`;
+}
+
+async function checkForUpdate(manual = false) {
+  if (!updater || upd.state === 'checking' || upd.state === 'downloading') return;
+  const before = upd.state;
+  upd.state = 'checking'; upd.checkedAt = Date.now();
+  if (manual) render();
+  try {
+    const r = await updater.check();
+    upd.current = r.currentName || String(r.currentCode || '');
+    upd.info = r;
+    upd.state = r.available ? (UPDATE_STATES.includes(before) ? before : 'available') : 'latest';
+    if (manual && !r.available) toast('You have the latest version');
+  } catch (e) {
+    upd.state = 'error';
+    upd.message = manual ? 'Could not check for updates. Check your internet connection.' : '';
+    if (!manual) upd.state = 'idle';
+  }
+  render();
+}
+
+async function startUpdate() {
+  if (!updater || !upd.info || upd.state === 'downloading') return;
+  upd.state = 'downloading'; upd.percent = -1;
+  render();
+  try {
+    const r = await updater.install();
+    upd.state = r.status === 'permission' ? 'permission' : 'installing';
+  } catch (e) {
+    upd.state = 'available';
+    alert(e && e.message ? e.message : 'Could not download the update. Please try again.');
+  }
+  render();
+}
+
+if (updater) {
+  updater.addListener('progress', ({ percent }) => {
+    if (upd.state !== 'downloading') return;
+    upd.percent = percent;
+    document.querySelectorAll('[data-update]').forEach(b => (b.textContent = updateButtonLabel()));
+  });
+}
+
+// Back from Android's settings or installer: carry on, or offer the button again.
+function onAppResume() {
+  if (!updater) return;
+  if (upd.state === 'permission') { startUpdate(); return; }
+  if (upd.state === 'installing') { upd.state = 'available'; render(); return; }
+  if (Date.now() - upd.checkedAt > 3 * 3600 * 1000) checkForUpdate();
+}
 
 /* ---------------- Sheets ---------------- */
 
@@ -1505,6 +1605,8 @@ const VIEW_ACTIONS = {
   setup: () => setupForm(false),
   cat: v => categoryForm(db.categories.find(c => c.id === v)),
   newcat: () => categoryForm(),
+  update: () => startUpdate(),
+  checkupdate: () => checkForUpdate(true),
   export: () => exportBackup(),
   import: () => $('#import-file').click(),
   wipe: () => {
@@ -1517,7 +1619,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-export],[data-import],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-update],[data-checkupdate],[data-export],[data-import],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
@@ -1602,7 +1704,9 @@ if (appPlugin) {
     else if (ui.tab !== 'home') { ui.tab = 'home'; render(); window.scrollTo(0, 0); }
     else appPlugin.exitApp();
   });
+  appPlugin.addListener('resume', onAppResume);
 }
+checkForUpdate();
 // The Android app ships its files inside the APK, so it needs no service worker.
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW failed', err)));

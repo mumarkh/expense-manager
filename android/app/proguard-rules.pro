@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep the in-app updater plugin; Capacitor finds its methods by reflection.
+-keep class io.github.mumarkh.expensemanager.AppUpdaterPlugin { *; }
