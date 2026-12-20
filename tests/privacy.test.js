@@ -1,5 +1,5 @@
 'use strict';
-// Balances on Home start hidden; each has its own eye button, the top bar eye shows or hides them all,
+// Balances start hidden; one eye (top bar, or next to the total) shows or hides them all,
 // and bank accounts fold into one expandable row.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -13,23 +13,22 @@ const data = () => baseData({ accounts: [
   { id: 'cash', name: 'CASH', kind: 'cash', emoji: '💵', opening: 5000 },
 ] });
 
-test('balances are hidden until their eye is tapped', async () => {
+test('one eye shows or hides every balance', async () => {
   const { page, context, errors } = await openApp(data());
   const text = () => page.innerText('.money-card');
   assert.doesNotMatch(await text(), /Rs 130,000|Rs 125,000|Rs 5,000/);
   assert.equal(await page.isVisible('#eye-all'), true);
+  assert.equal((await page.$$('#view [data-reveal]')).length, 1, 'only one eye, next to the total');
 
-  await page.click('[data-reveal="total"]');
-  assert.match(await text(), /Rs 130,000/);
-  assert.doesNotMatch(await text(), /Rs 125,000/, 'other amounts stay hidden');
-
-  await page.click('[data-reveal="total"]');
-  assert.doesNotMatch(await text(), /Rs 130,000/, 'tapping again hides it');
-
-  await page.click('#eye-all');
+  await page.click('[data-reveal]');
   for (const v of ['130,000', '125,000', '5,000']) assert.match(await text(), new RegExp('Rs ' + v));
   await page.click('#eye-all');
-  assert.doesNotMatch(await text(), /Rs 130,000|Rs 125,000/);
+  assert.doesNotMatch(await text(), /Rs 130,000|Rs 125,000|Rs 5,000/);
+
+  // The choice holds across tabs: an account's balance in History follows it.
+  await page.click('#eye-all');
+  await page.click('[data-accview="cash"]');
+  assert.match(await page.innerText('#view'), /Balance now\s+Rs 5,000/);
   await context.close();
   assert.deepEqual(errors, []);
 });
@@ -42,11 +41,6 @@ test('bank accounts fold into one row that expands', async () => {
   await page.click('[data-banks]');
   assert.ok(await page.$('[data-accview="hbl"]'));
   assert.ok(await page.$('[data-accview="mcb"]'));
-
-  // The eye inside a bank row reveals that amount without opening the account.
-  await page.click('[data-reveal="acc:hbl"]');
-  assert.match(await page.innerText('#view'), /Rs 100,000/);
-  assert.equal(await page.$eval('.tabs button.active', b => b.dataset.tab), 'home');
 
   await page.click('[data-accview="mcb"]');
   assert.equal(await page.$eval('.tabs button.active', b => b.dataset.tab), 'history');
