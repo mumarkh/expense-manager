@@ -47,7 +47,7 @@ const CATEGORY_ICONS = [
     { e: '📱', n: 'Mobile', k: 'mobile phone balance' }, { e: '🌐', n: 'Internet', k: 'internet wifi broadband' }, { e: '📺', n: 'TV / streaming', k: 'tv cable netflix streaming subscription' },
     { e: '🧾', n: 'Taxes & fees', k: 'tax fee fees challan' }, { e: '🛡️', n: 'Insurance', k: 'insurance takaful' } ] },
   { group: 'Food', icons: [
-    { e: '🛒', n: 'Groceries', k: 'grocery groceries ration' }, { e: '🍽️', n: 'Dining out', k: 'dining restaurant outing' }, { e: '🍔', n: 'Fast food', k: 'fast food burger pizza' },
+    { e: '🍲', n: 'Food', k: 'food khana meal meals eating' }, { e: '🛒', n: 'Groceries', k: 'grocery groceries ration' }, { e: '🍽️', n: 'Dining out', k: 'dining restaurant outing' }, { e: '🍔', n: 'Fast food', k: 'fastfood burger pizza shawarma' },
     { e: '☕', n: 'Tea & coffee', k: 'tea coffee chai cafe' }, { e: '🥩', n: 'Meat', k: 'meat butcher' }, { e: '🥦', n: 'Vegetables', k: 'vegetable vegetables fruit sabzi' },
     { e: '🥛', n: 'Milk', k: 'milk dairy' }, { e: '🍞', n: 'Bakery', k: 'bakery bread' } ] },
   { group: 'Travel', icons: [

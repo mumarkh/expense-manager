@@ -14,6 +14,8 @@ test('new category: name suggests an icon, tapping one picks it, and it is saved
     assert.ok(await page.locator('#sheet .icon-opt').count() >= 40, 'icon list shown');
     await page.fill('#c-name', 'Kids school');
     assert.equal(await page.inputValue('#c-emoji'), '👶');
+    await page.fill('#c-name', 'Food');
+    assert.equal(await page.inputValue('#c-emoji'), '🍲');
     await page.fill('#c-name', 'Petrol');
     assert.equal(await page.inputValue('#c-emoji'), '⛽');
     await page.click('#sheet .icon-opt[title="Pets"]');
