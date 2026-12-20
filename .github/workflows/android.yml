@@ -33,7 +33,7 @@ jobs:
           java-version: 21
       # The Ubuntu runner already ships the Android SDK (ANDROID_HOME); Gradle
       # downloads any missing platform itself.
-      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-audit --no-fund
       - run: npm run android:sync
 
       # ANDROID_SIGNING holds "<password>:<base64 of the keystore>". Without it the
