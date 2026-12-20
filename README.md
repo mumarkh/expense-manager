@@ -14,7 +14,17 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - JSON backup and restore
 
 ## Tech
-Plain HTML, CSS and JavaScript, no build step. Data in `localStorage`. `sw.js` caches the app for offline use (bump `CACHE` on each release). Can be wrapped into an Android APK later with Capacitor.
+Plain HTML, CSS and JavaScript, no build step. Data in `localStorage`. `sw.js` caches the app for offline use (bump `CACHE` on each release). The same files are also packaged as an Android app with Capacitor (see below).
+
+## Android app
+The `android/` folder is a [Capacitor](https://capacitorjs.com) project that bundles the web app into an APK, installed directly (no Play Store).
+
+- **Download:** the latest APK is always at https://github.com/mumarkh/expense-manager/releases/download/android-latest/expense-manager.apk. Open it on the phone and allow installing from that app when Android asks. Installing a newer APK updates the app and keeps your data.
+- **Build:** the *Android APK* workflow builds it on every push to `main` and publishes it to the `android-latest` release. Pull requests get the APK as a run artifact.
+- **Signing:** the repository secret `ANDROID_SIGNING` holds `<password>:<base64 keystore>`. Every release must use the same key, or Android refuses to update the installed app. Keep a copy of the keystore somewhere safe.
+- **Local build:** Node 24, JDK 21 and the Android SDK, then `npm install && npm run android:sync && cd android && ./gradlew assembleRelease`.
+- Data does not move between the browser version and the app by itself: use *Save backup* in one and *Restore backup* in the other. In the app, *Save backup* opens Android's share sheet (Google Drive, Files and so on).
+- Android-only behaviour lives in `app.js` behind the `NATIVE` flag: backup export through the share sheet, the back button, and no service worker.
 
 ## Tests
 `npm install`, then `npm test`. The tests open the real app in headless Chromium and check:
