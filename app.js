@@ -35,6 +35,47 @@ const DEFAULT_CATEGORIES = [
   { id: 'family',     name: 'Family & gifts',   emoji: '🎁', color: '#6d8a1f' },
   { id: 'other',      name: 'Other',            emoji: '📦', color: '#7a7f8a' },
 ];
+// Icons offered when adding or editing a category, grouped so each one hints at what the category is for.
+// `k` holds words that, typed in the name, pick that icon automatically.
+const CATEGORY_ICONS = [
+  { group: 'Home', icons: [
+    { e: '🏠', n: 'Home', k: 'home house ghar' }, { e: '🔨', n: 'Repairs', k: 'renovation repair construction' }, { e: '🛋️', n: 'Furniture', k: 'furniture sofa decor' },
+    { e: '🧹', n: 'Cleaning', k: 'cleaning maid helper' }, { e: '🔑', n: 'Rent', k: 'rent lease' }, { e: '🪴', n: 'Garden', k: 'garden plants' },
+    { e: '🔌', n: 'Appliances', k: 'appliance electronics' }, { e: '🧺', n: 'Laundry', k: 'laundry washing' } ] },
+  { group: 'Bills', icons: [
+    { e: '💡', n: 'Electricity', k: 'electricity bill utilities light' }, { e: '🔥', n: 'Gas', k: 'gas sui' }, { e: '🚰', n: 'Water', k: 'water' },
+    { e: '📱', n: 'Mobile', k: 'mobile phone balance' }, { e: '🌐', n: 'Internet', k: 'internet wifi broadband' }, { e: '📺', n: 'TV / streaming', k: 'tv cable netflix streaming subscription' },
+    { e: '🧾', n: 'Taxes & fees', k: 'tax fee fees challan' }, { e: '🛡️', n: 'Insurance', k: 'insurance takaful' } ] },
+  { group: 'Food', icons: [
+    { e: '🍲', n: 'Food', k: 'food khana meal meals eating' }, { e: '🛒', n: 'Groceries', k: 'grocery groceries ration' }, { e: '🍽️', n: 'Dining out', k: 'dining restaurant outing' }, { e: '🍔', n: 'Fast food', k: 'fastfood burger pizza shawarma' },
+    { e: '☕', n: 'Tea & coffee', k: 'tea coffee chai cafe' }, { e: '🥩', n: 'Meat', k: 'meat butcher' }, { e: '🥦', n: 'Vegetables', k: 'vegetable vegetables fruit sabzi' },
+    { e: '🥛', n: 'Milk', k: 'milk dairy' }, { e: '🍞', n: 'Bakery', k: 'bakery bread' } ] },
+  { group: 'Travel', icons: [
+    { e: '🚗', n: 'Car', k: 'car transport' }, { e: '⛽', n: 'Fuel', k: 'fuel petrol diesel' }, { e: '🏍️', n: 'Bike', k: 'bike motorcycle' },
+    { e: '🚕', n: 'Taxi / ride', k: 'taxi uber careem ride rickshaw' }, { e: '🚌', n: 'Bus / train', k: 'bus train metro' }, { e: '✈️', n: 'Flights', k: 'flight flights air travel' },
+    { e: '🏨', n: 'Hotel', k: 'hotel stay' }, { e: '🔧', n: 'Car service', k: 'service mechanic maintenance' } ] },
+  { group: 'Family & health', icons: [
+    { e: '👶', n: 'Kids', k: 'kids baby children child' }, { e: '📚', n: 'Education', k: 'education school books tuition' }, { e: '🎓', n: 'University', k: 'university college' },
+    { e: '💊', n: 'Medicine', k: 'medicine pharmacy health' }, { e: '🏥', n: 'Hospital', k: 'hospital doctor clinic medical' }, { e: '🦷', n: 'Dental', k: 'dental dentist' },
+    { e: '👴', n: 'Parents', k: 'parents mother father elders' }, { e: '🐾', n: 'Pets', k: 'pet pets cat dog' } ] },
+  { group: 'Personal', icons: [
+    { e: '👕', n: 'Clothes', k: 'clothes clothing dress shopping' }, { e: '👟', n: 'Shoes', k: 'shoes' }, { e: '💇', n: 'Salon', k: 'salon haircut barber beauty' },
+    { e: '🧴', n: 'Toiletries', k: 'toiletries cosmetics personal care' }, { e: '🏋️', n: 'Fitness', k: 'gym fitness sport sports' }, { e: '🎮', n: 'Games & fun', k: 'game games fun hobby entertainment' },
+    { e: '🎬', n: 'Movies', k: 'movie movies cinema' }, { e: '📦', n: 'Other', k: 'other misc' } ] },
+  { group: 'Giving & money', icons: [
+    { e: '🎁', n: 'Gifts', k: 'gift gifts family' }, { e: '🤲', n: 'Charity', k: 'charity zakat sadqa donation' }, { e: '🕌', n: 'Religious', k: 'religious mosque eid qurbani' },
+    { e: '💍', n: 'Weddings', k: 'wedding weddings shaadi' }, { e: '🎉', n: 'Events', k: 'event events party birthday' }, { e: '💳', n: 'Card & bank fees', k: 'card bank charges' },
+    { e: '🏦', n: 'Loan payments', k: 'loan installment emi' }, { e: '🏷️', n: 'General', k: '' } ] },
+];
+// Picks an icon whose keywords match a word in the category name, or null.
+function suggestIcon(name) {
+  const words = name.toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2);
+  for (const g of CATEGORY_ICONS) for (const i of g.icons) {
+    const keys = i.k.split(' ');
+    if (words.some(w => keys.some(k => k && (w === k || (w.length > 3 && k.startsWith(w)) || (k.length > 3 && w.startsWith(k)))))) return i.e;
+  }
+  return null;
+}
 const PALETTE = ['#4f7cff', '#22a06b', '#e2683c', '#d4a017', '#8e5cd9', '#e5484d', '#0e9aa7', '#c2185b', '#6d8a1f', '#7a7f8a'];
 const INVESTMENT_KINDS = ['Mutual fund', 'Stocks', 'Gold', 'Property', 'National Savings', 'Bank deposit', 'Business', 'Crypto', 'Other'];
 
@@ -1092,6 +1133,10 @@ function categoryForm(existing) {
         <div class="field" style="width:80px"><label for="c-emoji">Icon</label><input id="c-emoji" maxlength="4" value="${esc(existing?.emoji || '🏷️')}" style="text-align:center"></div>
         <div class="field grow"><label for="c-name">Name</label><input id="c-name" required maxlength="40" value="${esc(existing?.name)}" placeholder="e.g. Kids"></div>
       </div>
+      <div class="field"><label>Pick an icon <span class="muted small" id="c-icon-name"></span></label>
+        <div class="icon-picker">${CATEGORY_ICONS.map(g => `<div class="icon-group">${esc(g.group)}</div><div class="icon-grid">${g.icons.map(i =>
+          `<button type="button" class="icon-opt" data-icon="${esc(i.e)}" title="${esc(i.n)}" aria-label="${esc(i.n)}">${esc(i.e)}</button>`).join('')}</div>`).join('')}</div>
+        <p class="small muted" style="margin:6px 0 0">Or type any emoji in the Icon box.</p></div>
       <div class="field"><label>Colour</label><div class="chips">${PALETTE.map(p => `<button type="button" class="chip swatch ${p === color ? 'active' : ''}" data-color="${p}" style="background:${p}" aria-label="Colour ${p}"></button>`).join('')}</div></div>
       <button class="btn" type="submit">Save</button>
       <div class="btn-row">
@@ -1100,9 +1145,21 @@ function categoryForm(existing) {
       </div>
       ${existing && used ? `<p class="small muted">${used} expense(s) use this category. Deleting it moves them to "Other".</p>` : ''}
     </form>`, s => {
+    const emojiIn = s.querySelector('#c-emoji'), nameIn = s.querySelector('#c-name'), iconName = s.querySelector('#c-icon-name');
+    let iconPicked = !!existing; // once chosen by hand (or when editing), typing the name no longer changes the icon
+    const showIcon = () => {
+      const v = emojiIn.value.trim();
+      s.querySelectorAll('[data-icon]').forEach(o => o.classList.toggle('active', o.dataset.icon === v));
+      const hit = CATEGORY_ICONS.flatMap(g => g.icons).find(i => i.e === v);
+      iconName.textContent = hit ? '· ' + hit.n : '';
+    };
+    showIcon();
+    emojiIn.oninput = () => { iconPicked = true; showIcon(); };
+    nameIn.oninput = () => { if (iconPicked) return; const e = suggestIcon(nameIn.value); emojiIn.value = e || '🏷️'; showIcon(); };
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.dataset.color) { color = b.dataset.color; s.querySelectorAll('[data-color]').forEach(c => c.classList.toggle('active', c.dataset.color === color)); }
+      if (b.dataset.icon) { emojiIn.value = b.dataset.icon; iconPicked = true; showIcon(); }
+      else if (b.dataset.color) { color = b.dataset.color; s.querySelectorAll('[data-color]').forEach(c => c.classList.toggle('active', c.dataset.color === color)); }
       else if ('close' in b.dataset) closeSheet();
       else if ('delcat' in b.dataset) {
         if (db.categories.length <= 1) { toast('Keep at least one category'); return; }
