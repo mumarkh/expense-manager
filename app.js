@@ -495,11 +495,40 @@ function entrySub(e, lead) {
   return parts.join(' · ');
 }
 /** Date heading for a day's entries, with that day's money in and out. */
-function dayHead(date, inAmt, outAmt, outLabel) {
+function dayHead(date, inAmt, outAmt) {
   const parts = [];
   if (inAmt) parts.push(`<span class="good">In ${money(inAmt)}</span>`);
-  if (outAmt || !inAmt) parts.push(`<span>${esc(outLabel)} ${money(outAmt)}</span>`);
+  if (outAmt) parts.push(`<span>Out ${money(outAmt)}</span>`);
+  if (!inAmt && !outAmt) parts.push('<span>Between your accounts</span>');
   return `<div class="day-head"><span>${esc(prettyDate(date))}</span><span class="day-total">${parts.join('<span aria-hidden="true"> · </span>')}</span></div>`;
+}
+
+/**
+ * A bank-statement view of month `r` for one account (or 'all'): opening balance, money in, money out, closing balance,
+ * and each day's money in and out. The opening balance is the starting balance on the day you set it
+ * when that falls inside the month. Transfers between your own accounts cancel out under 'all'.
+ */
+function statement(r, acc) {
+  const chg = acc === 'all' ? netChange : e => delta(e, acc);
+  const touches = e => acc === 'all' || e.accountId === acc || e.toAccountId === acc;
+  const from = isoDate(r.start), to = isoDate(r.end);
+  const startDate = db.settings.openingDate || today();
+  const openings = acc === 'all' ? sum(db.accounts, a => Number(a.opening) || 0) : Number(accById(acc).opening) || 0;
+  const started = startDate < to;
+  const opening = (started ? openings : 0) + sum(db.entries.filter(e => e.date < from), chg);
+  const items = db.entries.filter(e => inRange(e, r) && touches(e));
+  const moneyIn = sum(items, e => Math.max(0, chg(e))), moneyOut = sum(items, e => Math.max(0, -chg(e)));
+  const spent = sum(items.filter(e => e.type === 'expense' && (acc === 'all' || e.accountId === acc)));
+  const days = new Map();
+  for (const e of items) {
+    const d = chg(e);
+    const day = days.get(e.date) || { in: 0, out: 0 };
+    if (d > 0) day.in += d; else day.out -= d;
+    days.set(e.date, day);
+  }
+  const lastDay = isoDate(addDays(r.end, -1));
+  return { items, opening, moneyIn, moneyOut, spent, closing: opening + moneyIn - moneyOut, days, started,
+    openedMidMonth: started && startDate > from, startDate, current: today() >= from && today() < to, lastDay };
 }
 
 function entryRow(e, accId) {
@@ -542,6 +571,8 @@ function secret(v, { neg = v < 0 } = {}) {
   const on = ui.showAmounts;
   return `<span class="amt ${on && neg ? 'bad' : ''} ${on ? '' : 'masked'}">${on ? money(v) : 'Rs ••••••'}</span>`;
 }
+/** The same, for an amount inside a line of small text. */
+const secretText = v => { ui.hasSecrets = true; return ui.showAmounts ? money(v) : 'Rs ••••'; };
 const eyeButton = (attrs = '', cls = 'eye') => `<button type="button" class="${cls}" ${attrs} aria-pressed="${ui.showAmounts}" aria-label="${ui.showAmounts ? 'Hide' : 'Show'} amounts">${ui.showAmounts ? ICON.eyeOff : ICON.eye}</button>`;
 function toggleAmounts(show = !ui.showAmounts) { ui.showAmounts = show; render(); }
 
@@ -628,22 +659,25 @@ const VIEWS = {
   history() {
     const r = periodRange('month', ui.historyAnchor);
     const acc = ui.historyAcc;
-    const items = sortNewest(db.entries.filter(e => inRange(e, r) && (acc === 'all' || e.accountId === acc || e.toAccountId === acc)));
+    const st = statement(r, acc);
+    const items = sortNewest(st.items);
     const groups = new Map();
     for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
-    const inSum = acc === 'all' ? byType(items, 'income') : sum(items, e => Math.max(0, delta(e, acc)));
-    const outSum = acc === 'all' ? byType(items, 'expense') : sum(items, e => Math.max(0, -delta(e, acc)));
+    const shortDate = d => { const [y, m, day] = d.split('-').map(Number); return `${day} ${MONTHS[m - 1]}`; };
+    const line = (label, value, cls = '') => `<li class="${cls}"><div class="grow">${label}</div>${value}</li>`;
     return `
       <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '📋' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}">${esc(a.emoji)} ${esc(a.name)}</button>`).join('')}</div>
       <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month">›</button></div>
-      <div class="card">
-        <div class="row between"><span class="muted">${acc === 'all' ? 'Income' : 'Money in'}</span><span class="amt good">${money(inSum)}</span></div>
-        <div class="row between"><span class="muted">${acc === 'all' ? 'Spent' : 'Money out'}</span><span class="amt">${money(outSum)}</span></div>
-        ${acc !== 'all' ? `<div class="row between small"><span class="muted">Balance now</span><span class="row">${secret(accountBalance(acc))}</span></div>` : ''}
+      <div class="card statement">
+        ${st.started || st.opening ? `<ul class="list">
+          ${line(`Opening balance<div class="small muted">${st.openedMidMonth ? `starting balance on ${esc(shortDate(st.startDate))}` : `on 1 ${esc(MONTHS[r.start.getMonth()])}`}</div>`, secret(st.opening))}
+          ${line('+ Money in', `<span class="amt good">${money(st.moneyIn)}</span>`)}
+          ${line(`− Money out${st.spent ? `<div class="small muted">${money(st.spent)} of it on expenses</div>` : ''}`, `<span class="amt">${money(st.moneyOut)}</span>`)}
+          ${line(`<b>Closing balance</b><div class="small muted">${st.current ? 'so far this month' : `on ${esc(shortDate(st.lastDay))}`}</div>`, secret(st.closing), 'total')}
+        </ul>` : `<div class="empty">You started tracking on ${esc(prettyDate(st.startDate))}, so there is no balance for this month.</div>`}
       </div>
       ${items.length ? [...groups.entries()].map(([date, list]) => `
-        ${dayHead(date, acc === 'all' ? byType(list, 'income') : sum(list, e => Math.max(0, delta(e, acc))),
-          acc === 'all' ? byType(list, 'expense') : sum(list, e => Math.max(0, -delta(e, acc))), acc === 'all' ? 'Spent' : 'Out')}
+        ${dayHead(date, st.days.get(date).in, st.days.get(date).out)}
         <div class="card" style="padding:4px 14px"><ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul></div>`).join('')
         : '<div class="empty">No entries in this month.</div>'}`;
   },
@@ -722,14 +756,14 @@ const VIEWS = {
     const invs = db.investments.map(i => ({ i, s: investmentSummary(i) }));
     const totalIn = sum(invs, x => x.s.invested), totalGain = inv - totalIn;
     return `
-      <div class="card">
-        <h2>What you own</h2>
-        ${stat('Net worth', money(acc + lend + com + inv), '', 'big solo')}
+      <div class="card money-card">
+        <div class="money-label">What you own (net worth)</div>
+        <div class="money-total">${secret(acc + lend + com + inv)}${eyeButton('data-reveal')}</div>
         <ul class="list">
-          <li><div class="grow">In your accounts</div><span class="amt">${money(acc)}</span></li>
-          <li><div class="grow">Lent out (to get back)</div><span class="amt">${money(lend)}</span></li>
-          <li><div class="grow">Committees ${com < 0 ? '<span class="small muted">(still to pay)</span>' : ''}</div><span class="amt ${com < 0 ? 'bad' : ''}">${money(com)}</span></li>
-          <li><div class="grow">Investments (current value)</div><span class="amt">${money(inv)}</span></li>
+          <li><div class="grow">In your accounts</div>${secret(acc)}</li>
+          <li><div class="grow">Lent out (to get back)</div>${secret(lend)}</li>
+          <li><div class="grow">Committees ${com < 0 ? '<span class="small muted">(still to pay)</span>' : ''}</div>${secret(com)}</li>
+          <li><div class="grow">Investments (current value)</div>${secret(inv)}</li>
         </ul>
       </div>
       <div class="card">
@@ -743,8 +777,8 @@ const VIEWS = {
         <h2>Lending</h2>
         ${people.length ? `<ul class="list">${people.map(({ p, s }) => `
           <li class="tap" data-person="${esc(p.id)}"><div class="emoji">🤝</div>
-            <div class="grow"><div class="title">${esc(p.name)}</div><div class="small muted">Lent ${money(s.lent)} · returned ${money(s.returned)}</div></div>
-            <div class="right"><div class="amt">${money(s.outstanding)}</div><div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div></div></li>`).join('')}</ul>`
+            <div class="grow"><div class="title">${esc(p.name)}</div><div class="small muted">Lent ${secretText(s.lent)} · returned ${secretText(s.returned)}</div></div>
+            <div class="right"><div>${secret(s.outstanding)}</div><div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div></div></li>`).join('')}</ul>`
           : '<div class="empty">No one owes you money.</div>'}
         <div class="btn-row"><button class="btn secondary" data-new="lend">+ Lend money</button>${people.length ? '<button class="btn secondary" data-new="repay">Money returned</button>' : ''}</div>
       </div>
@@ -755,7 +789,7 @@ const VIEWS = {
           <li class="tap" data-com="${esc(c.id)}"><div class="emoji">🗓️</div>
             <div class="grow"><div class="title">${esc(c.name)}</div><div class="small muted">${s.paidCount}/${esc(c.months)} paid · ${s.left} left · ${money(c.installment)}/month</div>
               <span class="badge ${s.cls}">${esc(s.status)}</span></div>
-            <div class="right"><div class="amt ${s.net < 0 ? 'bad' : ''}">${money(s.net)}</div></div></li>`).join('')}</ul>`
+            <div class="right"><div>${secret(s.net)}</div></div></li>`).join('')}</ul>`
           : '<div class="empty">No committees yet.</div>'}
         <div class="btn-row"><button class="btn secondary" data-newcom>+ New committee</button>${coms.length ? '<button class="btn secondary" data-new="cpay">Pay installment</button>' : ''}</div>
       </div>
@@ -764,13 +798,13 @@ const VIEWS = {
         <h2>Investments</h2>
         ${invs.length ? `
           <div class="stats" style="margin-bottom:8px">
-            ${stat('Put in', money(totalIn))}
-            ${stat('Worth now', money(inv), `<div class="small ${totalGain > 0 ? 'good' : totalGain < 0 ? 'bad' : 'muted'}">${totalGain >= 0 ? '+' : ''}${money(totalGain)}${totalIn ? ' (' + pct((totalGain / totalIn) * 100) + ')' : ''}</div>`)}
+            ${stat('Put in', secret(totalIn))}
+            ${stat('Worth now', secret(inv), `<div class="small ${totalGain > 0 ? 'good' : totalGain < 0 ? 'bad' : 'muted'}">${ui.showAmounts ? (totalGain >= 0 ? '+' : '') + money(totalGain) : ''}${totalIn ? ' (' + pct((totalGain / totalIn) * 100) + ')' : ''}</div>`)}
           </div>
           <ul class="list">${invs.map(({ i, s }) => `
             <li class="tap" data-inv="${esc(i.id)}"><div class="emoji">📈</div>
-              <div class="grow"><div class="title">${esc(i.name)}</div><div class="small muted">${esc(i.kind)} · put in ${money(s.invested)}</div></div>
-              <div class="right"><div class="amt">${money(s.current)}</div>
+              <div class="grow"><div class="title">${esc(i.name)}</div><div class="small muted">${esc(i.kind)} · put in ${secretText(s.invested)}</div></div>
+              <div class="right"><div>${secret(s.current)}</div>
                 <span class="badge ${s.status}">${STATUS_LABEL[s.status]}${s.status !== 'new' && s.invested ? ' ' + pct(s.ret) : ''}</span></div></li>`).join('')}</ul>`
           : '<div class="empty">No investments yet.</div>'}
         <div class="btn-row"><button class="btn secondary" data-newinv>+ New investment</button>${invs.length ? '<button class="btn secondary" data-new="invest">Invest more</button>' : ''}</div>

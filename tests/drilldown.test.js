@@ -119,8 +119,8 @@ test('History shows each day\'s total next to its date', async () => {
     await page.click('.tabs button[data-tab="history"]');
     const heads = await page.$$eval('#view .day-head', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
     assert.equal(heads.length, 2);
-    assert.match(heads[0], /Spent Rs 2,500$/, 'day 2: one cash expense');
-    assert.match(heads[1], /In Rs 90,000 · Spent Rs 5,000$/, 'day 1: salary plus two expenses');
+    assert.match(heads[0], /Out Rs 2,500$/, 'day 2: one cash expense');
+    assert.match(heads[1], /In Rs 90,000 · Out Rs 5,000$/, 'day 1: salary plus two expenses');
 
     // One account: the day shows that account's money in and out.
     await page.click('#view [data-histacc="cash"]');

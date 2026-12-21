@@ -215,7 +215,7 @@ test('old "Cash in hand" name becomes CASH, and History rows lead with the descr
   const { page, context } = await openApp(data);
   assert.deepEqual(await page.evaluate(() => db.accounts.map(a => a.name)), ['HBL', 'CASH', 'My wallet'], 'only the old default name changes');
   await page.click('.tabs button[data-tab="history"]');
-  const rows = await page.$$eval('#view .list li', lis => lis.map(li => [li.querySelector('.entry-name').textContent, li.querySelector('.small').textContent]));
+  const rows = await page.$$eval('#view .card:not(.statement) .list li', lis => lis.map(li => [li.querySelector('.entry-name').textContent, li.querySelector('.small').textContent]));
   const withNote = rows.find(r => r[0] === 'Weekly shop');
   assert.ok(withNote, 'description is the big title');
   assert.match(withNote[1], /^Groceries · CASH/, 'category moves to the small line');
