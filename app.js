@@ -118,6 +118,15 @@ const SOURCE_LABEL = { salary: 'Salary', transfer: 'Transfer received', other: '
 
 const numFmt = new Intl.NumberFormat('en-PK', { maximumFractionDigits: 0 });
 const money = n => (n < 0 ? '-' : '') + 'Rs ' + numFmt.format(Math.abs(Math.round(n)));
+/** Short amount for tight spaces, e.g. 950, 1.2K, 84K, 1.5M. */
+const shortMoney = n => {
+  const v = Math.round(n);
+  for (const [size, unit] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) {
+    // 999,500 rounds up to the next unit instead of showing 1000K
+    if (v >= size * (size === 1e3 ? 1 : 0.9995)) return (v / size < 9.95 ? Math.round(v / size * 10) / 10 : Math.round(v / size)) + unit;
+  }
+  return String(v);
+};
 const pct = n => (n > 0 ? '+' : '') + (Math.round(n * 10) / 10) + '%';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -555,10 +564,154 @@ function toast(msg) {
 }
 const stat = (label, value, extra = '', cls = '') => `<div class="stat ${cls}"><div class="label">${label}</div><div class="value">${value}</div>${extra}</div>`;
 
+/* ---------------- Spending comparison (Reports) ---------------- */
+
+const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const spentIn = r => sum(db.entries.filter(e => e.type === 'expense' && inRange(e, r)));
+const daysIn = r => Math.max(0, Math.round((r.end - r.start) / 864e5));
+
+/** First day the app knows about: the starting balance date, or an earlier expense. */
+function trackingStart() {
+  return db.entries.reduce((d, e) => (e.type === 'expense' && e.date < d ? e.date : d), db.settings.openingDate || today());
+}
+
+/**
+ * Spending in a week, month or year next to the one before it.
+ * While the period is still running, both sides stop at the same day ("so far"), so a half-finished
+ * month is never compared with a full one. `fair` is false when the earlier period has no spending
+ * or began before tracking did.
+ */
+function compareSpending(kind, anchor) {
+  const r = periodRange(kind, anchor);
+  const prev = periodRange(kind, shiftAnchor(kind, r.start, -1));
+  const now = parseDate(today());
+  const current = now >= r.start && now < r.end;
+  const from = parseDate(trackingStart());
+  const upTo = { start: r.start, end: r.end }, prevUpTo = { start: prev.start, end: prev.end };
+  if (current) {
+    upTo.end = addDays(now, 1);
+    const same = kind === 'year' ? new Date(prev.start.getFullYear(), now.getMonth(), now.getDate() + 1) : addDays(prev.start, daysIn(upTo));
+    if (same < prev.end) prevUpTo.end = same;
+  }
+  const tracked = x => ({ start: from > x.start ? from : x.start, end: x.end });
+  const perDay = x => { const n = daysIn(tracked(x)); return n ? spentIn(x) / n : 0; };
+  const spent = spentIn(upTo), prevSpent = spentIn(prevUpTo);
+  const fair = prevSpent > 0 && from <= prev.start;
+  const y = r.start.getFullYear(), py = prev.start.getFullYear();
+  const name = x => kind === 'week' ? x.label : kind === 'year' ? x.label : MONTHS_FULL[x.start.getMonth()] + (y === py ? '' : ' ' + x.start.getFullYear());
+  return { r, prev, upTo, prevUpTo, current, from, spent, prevSpent, fair, diff: spent - prevSpent,
+    partial: !fair && from > prev.start && spentIn(prev) > 0,
+    perDay: perDay(upTo), prevPerDay: perDay(fair ? prevUpTo : prev),
+    name: name(r), prevName: kind === 'week' ? (current ? 'last week' : 'the week before') : name(prev) };
+}
+
+/** Bars for the chart: 7 days, the month in 7-day blocks, or 12 months, each paired with the period before. */
+function spendingBars(kind, c) {
+  const bars = [];
+  const add = (label, title, prevTitle, a, b) => bars.push({ label, title, prevTitle, range: a, value: spentIn(a), prev: b ? spentIn(b) : 0 });
+  if (kind === 'week') {
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(c.r.start, i), p = addDays(c.prev.start, i);
+      const name = x => `${DAYS[x.getDay()]} ${shortDate(isoDate(x))}`;
+      add(DAYS[d.getDay()], name(d), name(p), { start: d, end: addDays(d, 1) }, { start: p, end: addDays(p, 1) });
+    }
+  } else if (kind === 'month') {
+    const len = daysIn(c.r), prevLen = daysIn(c.prev);
+    for (let i = 0; i < Math.max(len, prevLen); i += 7) {
+      const block = (x, n) => {
+        const last = Math.min(i + 7, n), m = MONTHS[x.start.getMonth()];
+        if (i >= n) return { range: null, days: '', title: '' };
+        const days = last === i + 1 ? String(last) : `${i + 1}–${last}`;
+        return { range: { start: addDays(x.start, i), end: addDays(x.start, last) }, days, title: `${days} ${m}` };
+      };
+      const a = block(c.r, len), b = block(c.prev, prevLen);
+      // February can be a block shorter than January: keep the earlier month's days as an empty slot
+      add(a.days || b.days, a.title || 'No such days', b.title || 'no such days', a.range || { start: c.r.end, end: c.r.end }, b.range);
+    }
+  } else {
+    const y = c.r.start.getFullYear();
+    const month = (yr, m) => ({ start: new Date(yr, m, 1), end: new Date(yr, m + 1, 1) });
+    for (let m = 0; m < 12; m++) add(MONTHS[m][0], `${MONTHS[m]} ${y}`, `${MONTHS[m]} ${y - 1}`, month(y, m), month(y - 1, m));
+  }
+  return bars;
+}
+
+const diffText = d => Math.round(d) === 0 ? 'the same' : `${money(Math.abs(d))} ${d > 0 ? 'more' : 'less'}`;
+const diffCls = d => Math.round(d) === 0 ? 'muted' : d > 0 ? 'bad' : 'good';
+
+function spendingCompareCard(kind, c) {
+  const bars = spendingBars(kind, c);
+  const max = Math.max(...bars.map(b => Math.max(b.value, b.prev)), 0);
+  if (!max) return '<div class="card" id="spend-compare"><h2>Spending compared</h2><div class="empty">No expenses in this period.</div></div>';
+  const now = parseDate(today());
+  const hasPrev = bars.some(b => b.prev > 0);
+  const top = bars.reduce((a, b) => (b.value > a.value ? b : a));
+  const running = bars.findIndex(b => now >= b.range.start && now < b.range.end);
+  const sel = bars[ui.reportBar] ? ui.reportBar : running >= 0 ? running : bars.indexOf(top);
+  const h = v => (v / max) * 100;
+  // Twelve columns are too narrow for "141K": the year view drops the unit and names it once below.
+  const unit = kind !== 'year' || max < 1e4 ? null : max < 1e7 ? { size: 1e3, name: 'thousands' } : { size: 1e6, name: 'millions' };
+  const val = v => { if (!unit) return shortMoney(v); const n = v / unit.size; return String(n < 9.95 ? Math.round(n * 10) / 10 : Math.round(n)); };
+  const lastDay = x => shortDate(isoDate(addDays(x.end, -1)));
+
+  let head;
+  if (c.fair) {
+    head = `<div class="cmp-head ${diffCls(c.diff)}">${Math.round(c.diff) ? (c.diff > 0 ? '▲ ' : '▼ ') : ''}${Math.round(c.diff) ? diffText(c.diff) : 'Same spending'}</div>
+      <div class="small muted">${c.current
+        ? `${money(c.spent)} up to ${esc(lastDay(c.upTo))}, against ${money(c.prevSpent)} by ${esc(lastDay(c.prevUpTo))}`
+        : `${money(c.spent)}, against ${money(c.prevSpent)} in ${esc(c.prevName)}`}</div>`;
+  } else {
+    head = `<div class="cmp-head">${money(c.spent)}</div><div class="small muted">${c.partial
+      ? `You started tracking on ${esc(shortDate(isoDate(c.from)))}, so the totals for ${esc(c.prevName)} are not complete enough to compare.`
+      : `Nothing recorded for ${esc(c.prevName)}${c.current ? ' by this point' : ''}, so there is no total to compare with.`}</div>`;
+  }
+
+  const b = bars[sel];
+  const future = b.range.start > now;
+  const inBar = byCategory(db.entries.filter(e => inRange(e, b.range)))[0];
+  const barDone = b.range.end <= now;
+  const detail = `<div class="cmp-detail" aria-live="polite">
+      <div class="row between"><b>${esc(b.title)}</b><span class="amt">${future && !b.value ? 'Still to come' : money(b.value)}</span></div>
+      ${hasPrev ? `<div class="row between small muted"><span>${esc(b.prevTitle)}</span><span>${money(b.prev)}</span></div>` : ''}
+      ${hasPrev && barDone && b.prev ? `<div class="small ${diffCls(b.value - b.prev)}">${diffText(b.value - b.prev)}</div>` : ''}
+      ${inBar ? `<div class="small muted">Mostly ${esc(inBar.cat.emoji)} ${esc(inBar.cat.name)}, ${money(inBar.amount)}</div>` : ''}
+    </div>`;
+
+  const expenses = x => byCategory(db.entries.filter(e => inRange(e, x)));
+  let movers = [];
+  if (c.fair) {
+    const m = new Map();
+    for (const { id, cat, amount } of expenses(c.upTo)) m.set(id, { id, cat, now: amount, before: 0 });
+    for (const { id, cat, amount } of expenses(c.prevUpTo)) m.set(id, { ...(m.get(id) || { id, cat, now: 0 }), before: amount });
+    movers = [...m.values()].map(x => ({ ...x, d: x.now - x.before })).filter(x => Math.round(x.d)).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 4);
+  }
+
+  return `<div class="card" id="spend-compare">
+      <h2>Spending compared</h2>
+      ${head}
+      ${hasPrev ? `<div class="cmp-legend small"><span><i class="now"></i>${esc(kind === 'week' && c.current ? 'This week' : c.name)}</span><span><i></i>${esc(c.prevName[0].toUpperCase() + c.prevName.slice(1))}</span></div>` : ''}
+      <div class="cmp ${kind}">${bars.map((x, i) => `<button class="cmp-col ${i === sel ? 'on' : ''}" data-bar="${i}" aria-pressed="${i === sel}" aria-label="${esc(`${x.title}: ${money(x.value)}${hasPrev ? `. ${x.prevTitle}: ${money(x.prev)}` : ''}`)}">
+        <span class="cmp-plot">${hasPrev ? `<span class="b" style="height:${h(x.prev)}%"></span>` : ''}<span class="b now" style="height:${h(x.value)}%"></span></span>
+        <span class="cmp-label">${esc(x.label)}</span>
+        <span class="cmp-val">${x.range.start > now && !x.value ? '·' : val(x.value)}</span>
+        ${hasPrev ? `<span class="cmp-val prev">${val(x.prev)}</span>` : ''}</button>`).join('')}</div>
+      ${unit ? `<div class="small muted right">Rs, in ${unit.name}</div>` : ''}
+      ${detail}
+      <div class="stats">
+        ${stat('Average per day', money(c.perDay), c.prevPerDay ? `<div class="small muted">${c.fair ? 'was' : esc(c.prevName) + ':'} ${money(c.prevPerDay)}</div>` : '')}
+        ${stat(kind === 'year' ? 'Highest month' : kind === 'month' ? 'Highest days' : 'Highest day', money(top.value), top.value ? `<div class="small muted">${esc(top.title)}</div>` : '')}
+      </div>
+      ${movers.length ? `<h3 class="cmp-sub">What changed most</h3>
+      <ul class="list">${movers.map(x => `<li class="${x.now ? 'tap' : ''}"${x.now ? ` data-spend="cat:${esc(x.id)}"` : ''}><div class="emoji">${esc(x.cat.emoji)}</div>
+        <div class="grow"><div class="title">${esc(x.cat.name)}</div><div class="small muted">${numFmt.format(x.before)} → ${numFmt.format(x.now)}</div></div>
+        <span class="amt ${diffCls(x.d)}">${x.d > 0 ? '+' : '−'}${money(Math.abs(x.d))}</span>${x.now ? '<span class="muted">›</span>' : ''}</li>`).join('')}</ul>` : ''}
+    </div>`;
+}
+
 /* ---------------- Views ---------------- */
 
 // Balances start hidden on every launch; one eye (top bar, or next to the total) shows or hides them all.
-const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date(),
+const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date(),
   showAmounts: false, hasSecrets: false, banksOpen: false };
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
 const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'Lending, committees and investments', settings: 'Accounts, categories and backup' };
@@ -688,23 +841,10 @@ const VIEWS = {
     const items = db.entries.filter(e => inRange(e, r));
     const f = flows(items);
     const av = available(r, f);
-    const prevR = periodRange(k, shiftAnchor(k, ui.reportAnchor, -1));
-    const prevSpent = byType(db.entries.filter(e => inRange(e, prevR)), 'expense');
-    const change = prevSpent > 0 ? ((f.spent - prevSpent) / prevSpent) * 100 : null;
+    const cmp = compareSpending(k, ui.reportAnchor);
+    const change = cmp.fair ? (cmp.diff / cmp.prevSpent) * 100 : null;
     const cats = byCategory(items);
     const expenses = items.filter(e => e.type === 'expense');
-
-    const buckets = [];
-    if (k === 'year') {
-      for (let m = 0; m < 12; m++) buckets.push({ label: MONTHS[m][0], from: new Date(r.start.getFullYear(), m, 1), to: new Date(r.start.getFullYear(), m + 1, 1) });
-    } else {
-      for (let d = new Date(r.start); d < r.end; d = addDays(d, 1)) {
-        const day = d.getDate();
-        buckets.push({ label: k === 'week' ? DAYS[d.getDay()][0] : (day === 1 || day % 5 === 0 ? String(day) : ''), from: new Date(d), to: addDays(d, 1) });
-      }
-    }
-    for (const b of buckets) b.value = sum(expenses.filter(e => inRange(e, { start: b.from, end: b.to })));
-    const maxB = Math.max(...buckets.map(b => b.value), 0);
 
     const group = keyFn => { const m = new Map(); for (const e of expenses) { const key = keyFn(e); m.set(key, (m.get(key) || 0) + e.amount); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
     const byMethod = group(e => e.method || 'other');
@@ -717,7 +857,7 @@ const VIEWS = {
       <div class="card">
         <div class="stats">
           ${stat('Income', money(f.income))}
-          ${stat('Spent', money(f.spent), change !== null ? `<div class="small ${change > 0 ? 'bad' : 'good'}">${pct(change)} vs previous ${k}</div>` : '')}
+          ${stat('Spent', money(f.spent), change !== null ? `<div class="small ${change > 0 ? 'bad' : 'good'}">${pct(change)} vs ${cmp.current ? 'same days ' : ''}${k === 'week' ? '' : 'in '}${esc(cmp.prevName)}</div>` : '')}
           ${savedStat('Saved', f, av)}
         </div>
         ${availableList(av, f, `Money at start of ${k}`)}
@@ -727,12 +867,7 @@ const VIEWS = {
         ${f.writeoff ? `<p class="small muted">Includes ${money(f.writeoff)} of loans written off.</p>` : ''}
       </div>
       ${f.saved || f.committees || f.lending || f.invested ? `<div class="card"><h2>Where the savings went</h2>${savingsBreakdown(f)}</div>` : ''}
-      <div class="card">
-        <h2>Spending over time</h2>
-        <div class="chart">${buckets.map(b => `<div class="col" title="${esc(money(b.value))}"><div class="b ${b.value ? '' : 'zero'}" style="height:${maxB ? (b.value / maxB) * 100 : 0}%"></div></div>`).join('')}</div>
-        <div class="chart-labels">${buckets.map(b => `<span>${esc(b.label)}</span>`).join('')}</div>
-        <div class="small muted" style="margin-top:6px">Highest: ${money(maxB)}</div>
-      </div>
+      ${spendingCompareCard(k, cmp)}
       <div class="card" id="where-money">
         <h2>Where the money went</h2>
         ${cats.length ? `<ul class="list">${cats.map(({ id, cat, amount }) => `
@@ -1620,13 +1755,14 @@ const VIEW_ACTIONS = {
     const i = v.indexOf(':'), home = el.dataset.period === 'home';
     spendDetail({ by: v.slice(0, i), key: v.slice(i + 1), kind: home ? 'month' : ui.reportKind, anchor: home ? new Date() : new Date(ui.reportAnchor) });
   },
-  seeall: () => { ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); $('#where-money')?.scrollIntoView(); },
+  seeall: () => { ui.reportBar = null; ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); $('#where-money')?.scrollIntoView(); },
   go: v => { ui.tab = v; render(); window.scrollTo(0, 0); },
   accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
   histacc: v => { ui.historyAcc = v; render(); },
   hist: v => { ui.historyAnchor = shiftAnchor('month', ui.historyAnchor, Number(v)); render(); },
-  rep: v => { ui.reportAnchor = shiftAnchor(ui.reportKind, ui.reportAnchor, Number(v)); render(); },
-  kind: v => { ui.reportKind = v; ui.reportAnchor = new Date(); render(); },
+  bar: v => { ui.reportBar = Number(v); render(); $(`#view [data-bar="${ui.reportBar}"]`)?.focus({ preventScroll: true }); },
+  rep: v => { ui.reportBar = null; ui.reportAnchor = shiftAnchor(ui.reportKind, ui.reportAnchor, Number(v)); render(); },
+  kind: v => { ui.reportBar = null; ui.reportKind = v; ui.reportAnchor = new Date(); render(); },
   sav: v => { ui.savAnchor = shiftAnchor('month', ui.savAnchor, Number(v)); render(); },
   person: v => personDetail(v),
   com: v => committeeDetail(v),
@@ -1653,7 +1789,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-update],[data-checkupdate],[data-export],[data-import],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-update],[data-checkupdate],[data-export],[data-import],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
