@@ -41,9 +41,32 @@ test('investments use the value known at month end', async () => {
 
 test('the email shows the starting date and escapes what you typed', async () => {
   const { page, context } = await openApp(data({ entries: data().entries.slice(1), settings: { openingDate: '2026-11-01', setupDone: true, welcomeSeen: true } }));
-  const html = await page.evaluate(() => { db.settings.openingDate = '2026-11-12'; return statementHtml(monthStatement('2026-11'), { email: '"><b>x' }); });
+  const html = await page.evaluate(() => { db.settings.openingDate = '2026-11-12'; return statementHtml(statementLayout(monthStatement('2026-11'), { email: '"><b>x' })); });
   assert.match(html, /12 to 30 Nov 2026/);
   assert.doesNotMatch(html, /<img|<b>x|<script/);
   assert.match(html, /&lt;img src=x/);
   await context.close();
+});
+
+test('the PDF repeats the header on every page, and handles long lists, long notes and Urdu', async () => {
+  const entries = Array.from({ length: 120 }, (_, i) => entry('expense', 10 + i, `2026-11-${String(1 + i % 30).padStart(2, '0')}`,
+    { accountId: 'hbl', categoryId: 'groceries', method: 'pos', note: i === 5 ? 'سبزی اور پھل' : i === 6 ? 'x'.repeat(200) : `Item (${i}) \\ shop` }));
+  const { page, context, errors } = await openApp(baseData({ entries }));
+  const pdf = await page.evaluate(() => statementPdf(statementLayout(monthStatement('2026-11'), { email: 'me@example.com' })));
+  assert.match(pdf, /^[\x0a\x20-\x7e]*$/, 'plain ASCII, so it survives being sent as text');
+  const pages = pdf.split('/Type /Page /Parent').slice(1);
+  assert.ok(pages.length >= 4);
+  pages.forEach((p, i) => {
+    assert.match(p, /\(Account statement\) Tj/);
+    assert.match(p, /\(1 to 30 Nov 2026\) Tj/);
+    assert.ok(p.includes(`(Page ${i + 1} of ${pages.length}) Tj`));
+  });
+  assert.match(pages[2], /\(HBL \\\(continued\\\)\) Tj/);
+  assert.equal((pdf.match(/\/Subtype \/Image/g) || []).length, 1, 'only the Urdu note needs a picture');
+  // Every entry is there, and every object is where the file's index says it is.
+  for (let i = 0; i < 120; i++) if (i !== 5 && i !== 6) assert.ok(pdf.includes(`(Item \\(${i}\\) \\\\ shop) Tj`), `entry ${i}`);
+  const offsets = [...pdf.matchAll(/^(\d{10}) 00000 n $/gm)].map(m => Number(m[1]));
+  offsets.forEach((o, i) => assert.ok(pdf.startsWith(`${i + 1} 0 obj`, o)));
+  await context.close();
+  assert.deepEqual(errors, []);
 });

@@ -206,6 +206,7 @@ test('content security policy blocks inline scripts and outside connections', as
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, /http-equiv="Content-Security-Policy"/);
   assert.match(html, /script-src 'self'[;"]/);
+  assert.match(html, /connect-src 'self' https:\/\/script\.google\.com https:\/\/script\.googleusercontent\.com;/, 'only the user\'s own Google script can be reached');
   assert.match(html, /object-src 'none'/);
   assert.match(html, /base-uri 'none'/);
   assert.doesNotMatch(html, /unsafe-eval/);
@@ -225,11 +226,14 @@ test('content security policy blocks inline scripts and outside connections', as
 });
 
 test('no third-party code, trackers or remote resources are loaded', () => {
-  for (const f of ['index.html', 'app.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
+  for (const f of ['app.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
     const urls = src.match(/https?:\/\/[^\s'")]+/g) || [];
     assert.deepEqual(urls, [], `${f} references outside URLs`);
   }
+  // The page itself may only name Google Scripts, as a place the content security policy allows it to contact.
+  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/connect-src [^;]*;/, '');
+  assert.deepEqual(page.match(/https?:\/\/[^\s'")]+/g) || [], []);
 });
 
 test('service worker only caches this site, GET requests, and successful responses', () => {
