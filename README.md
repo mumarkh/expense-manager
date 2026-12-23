@@ -2,7 +2,7 @@
 
 A small personal app to track expenses, savings and investments in PKR. It is an installable, offline-capable web app (PWA): open the link on your phone and choose **Add to Home screen** / **Install app**.
 
-**Your data stays on your device.** Nothing is sent to any server. Use *Settings → Save backup* to keep a backup file (e.g. in Google Drive).
+**Your data stays on your device.** The one exception is the optional monthly statement, which goes to a script in your own Google account. Use *Settings → Save backup* to keep a backup file (e.g. in Google Drive).
 
 ## Features
 - Several bank accounts plus cash, each with its real starting balance
@@ -11,6 +11,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Lending ledger per person with write-off; committees with installments, payout turn and what is still owed
 - Weekly / monthly / yearly reports by category, payment method and account
 - Investments with manually updated values, marked Growing / Stagnant / Losing
+- Monthly account statement by email (optional, see below)
 - JSON backup and restore
 
 ## Tech
@@ -26,10 +27,19 @@ The `android/` folder is a [Capacitor](https://capacitorjs.com) project that bun
 - Data does not move between the browser version and the app by itself: use *Save backup* in one and *Restore backup* in the other. In the app, *Save backup* opens Android's share sheet (Google Drive, Files and so on).
 - Android-only behaviour lives in `app.js` behind the `NATIVE` flag: backup export through the share sheet, the back button, and no service worker.
 
+## Monthly statement
+On the 1st of each month (between 8 and 9 am) an account statement for the month before is emailed as a message with a PDF attached. The app builds both (`statement.js`, `statement-pdf.js`). A script in your own Google account, [`google/monthly-statement.gs`](google/monthly-statement.gs), keeps the latest copy and sends it. Set it up in *Settings → Monthly statement*, which lists the steps.
+
+- The app updates the script's copy a few seconds after each change, and once a day when opened. Entries made without internet are included once the app has been opened online.
+- The script deletes its copy after sending. If the statement was not ready on the 1st, it goes out the morning after the app next connects.
+- Connect only one device, because each connected device replaces the other's statement.
+- The web app URL works like a password: anyone who has it could replace your statement or send email through the script. It is stored on the device and left out of backups.
+
 ## Tests
 `npm install`, then `npm test`. The tests open the real app in headless Chromium and check:
 - **Money logic** (`tests/money.test.js`): balances, ATM withdrawals, own transfers, savings, lending and write-offs, committees, investments, net worth, week/month/year edges, and the v1 → v2 data migration.
 - **Boundary values** (`tests/boundaries.test.js`): zero, negative, decimal, huge and malformed amounts; empty and very long text; leap days and impossible dates; malformed or oversized backup files; 5,000 entries; full phone storage.
+- **Monthly statement** (`tests/statement.test.js`, `tests/statement-mail.test.js`): figures, connecting, syncing, and the Google script run against stand-ins for Google's services.
 - **Security** (`tests/security.test.js`): script injection (XSS) through every text field and through backup files, SQL-style payloads, prototype pollution, the content security policy, no third-party code, and the service worker's scope.
 
 They run on GitHub Actions on every push to `main`.

@@ -351,7 +351,7 @@ function migrateV1(d) {
 }
 
 let db = Store.load();
-const persist = () => Store.save(db);
+const persist = () => { const ok = Store.save(db); document.dispatchEvent(new Event('datasaved')); return ok; };
 
 /* ---------------- Calculations ---------------- */
 
@@ -966,11 +966,12 @@ const VIEWS = {
       </div>
       <div class="card">
         <h2>Backup</h2>
-        <p class="small muted" style="margin-top:0">Your data is stored only on this device. Save a backup file regularly (for example to Google Drive) so you don't lose it if you change phones or clear your browser.</p>
+        <p class="small muted" style="margin-top:0">${statementMail ? 'Your data is stored on this device, and a copy of the monthly statement is kept in your Google account until it is emailed.' : 'Your data is stored only on this device.'} Save a backup file regularly (for example to Google Drive) so you don't lose it if you change phones or clear your browser.</p>
         <div class="btn-row"><button class="btn" data-export>Save backup</button><button class="btn secondary" data-import>Restore backup</button></div>
         <input type="file" id="import-file" accept="application/json,.json" hidden>
         <p class="small muted">${db.entries.length} entries · last change ${esc(new Date(db.updatedAt).toLocaleString())}</p>
       </div>
+      ${statementCard()}
       ${updater ? updateSettingsCard() : `<div class="card">
         <h2>Install on your phone</h2>
         <p class="small muted" style="margin:0"><b>Android (Chrome):</b> menu ⋮ → <i>Install app</i> or <i>Add to Home screen</i>.<br>
@@ -1779,8 +1780,11 @@ const VIEW_ACTIONS = {
   checkupdate: () => checkForUpdate(true),
   export: () => exportBackup(),
   import: () => $('#import-file').click(),
+  mailsetup: () => statementForm(),
+  mailsample: () => sendSample(),
   wipe: () => {
     if (confirm('Delete ALL accounts, entries, committees and investments on this device? Save a backup first if unsure.') && confirm('Are you really sure? This cannot be undone.')) {
+      forgetStatementMail();
       db = Store.empty(); persist(); render(); setupForm(true);
     }
   },
@@ -1789,7 +1793,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-update],[data-checkupdate],[data-export],[data-import],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
