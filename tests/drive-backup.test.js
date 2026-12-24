@@ -28,12 +28,16 @@ async function open(data, { now = '2026-12-22T10:00:00', saved, answer = () => (
   return { ...app, calls, google };
 }
 const on = more => ({ url: URL_OK, device: 'phone1', since: '2026-12-01T10:00:00Z', at: '2026-12-21T10:00:00Z', entries: 1, pending: true, later: '', ...more });
+/** Goes to the last step of the setup, which holds the link. */
+const lastStep = async page => { let n = 0; while (await page.isVisible('[data-stepnext]')) { await page.click('[data-stepnext]'); n++; } return n; };
 const card = (page, sel = '#drive-card') => page.$eval(sel, e => e.innerText.replace(/\s+/g, ' '));
 
 test('setting up checks the link, explains an old script, then backs up', async () => {
   const { page, context, errors, calls, google } = await open(baseData({ entries: [spend(100, '2026-12-01')] }));
   await openSettings(page, 'backup');
   await page.click('[data-drivesetup]');
+  assert.match(await page.innerText('#sheet'), /Step 1 of 5/); assert.equal(await page.isVisible('#g-url'), false);
+  assert.equal(await lastStep(page), 4);
   await page.fill('#g-url', 'https://example.com/exec'); await page.click('#sheet [type=submit]');
   assert.match(await page.innerText('#g-hint'), /not a web app link/);
   assert.equal(calls.length, 0);
@@ -87,11 +91,13 @@ test('a second phone has to be chosen on purpose', async () => {
   const d = baseData({ entries: [spend(100, '2026-12-01')] });
   const { page, context, dialogs, calls } = await open(d, { answer: b => (b.take ? { ok: true } : { ok: false, error: 'device' }) });
   await openSettings(page, 'backup');
-  await page.click('[data-drivesetup]'); await page.fill('#g-url', URL_OK); await page.click('#sheet [type=submit]');
+  await page.click('[data-drivesetup]'); await lastStep(page); await page.fill('#g-url', URL_OK); await page.click('#sheet [type=submit]');
   await page.waitForFunction(() => driveBackup);
   assert.match(dialogs.at(-1), /Another phone or browser/);
   assert.equal(calls.at(-1).take, true);
-  await page.click('[data-drivesetup]'); await page.click('[data-driveoff]');
+  await page.click('[data-drivesetup]'); assert.equal(await page.isVisible('#g-url'), true);
+  await page.click('[data-guide]'); assert.match(await page.innerText('#sheet'), /Step 1 of 4/); assert.equal(await lastStep(page), 3);
+  await page.click('[data-driveoff]');
   assert.equal(await page.evaluate(() => localStorage.getItem('expense-manager-drive')), null);
   await context.close();
 });

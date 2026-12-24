@@ -118,35 +118,44 @@ function driveCard() {
       </div>`;
 }
 
-function driveForm() {
+/** Set up for the first time, or `guided` again later, it goes one step at a time; otherwise only the link shows. */
+function driveForm(guided = !driveBackup) {
   const c = driveBackup, known = statementMail && statementMail.url;
   let script = '';
-  const deploy = known || c
-    ? `<li>Open <b>script.google.com</b> and the project you made for the monthly statement. Replace everything there with the new script, and save.</li>
-        <li>Next to <b>Run</b>, choose <b>allowDrive</b>, press <b>Run</b> and allow access. Google warns that it hasn't verified the app, because the script is your own copy.</li>
-        <li>Choose <b>Deploy</b>, then <b>Manage deployments</b>, the pencil, and under Version <b>New version</b>. Then choose <b>Deploy</b>. The link stays the same.</li>`
-    : `<li>Open <b>script.google.com</b>, choose <b>New project</b>, replace everything there with the script, and save.</li>
-        <li>Next to <b>Run</b>, choose <b>allowDrive</b>, press <b>Run</b> and allow access. Google warns that it hasn't verified the app, because the script is your own copy.</li>
-        <li>Choose <b>Deploy</b>, then <b>New deployment</b>, and pick the type <b>Web app</b>. Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>. Then choose <b>Deploy</b>.</li>
-        <li>Copy the <b>Web app URL</b> and paste it below. Don't share it with anyone.</li>`;
+  // Someone who already has the script (for the monthly statement, or this backup) updates that project instead of making a new one.
+  const allow = `Next to <b>Run</b>, choose <b>allowDrive</b>, press <b>Run</b> and allow access. Google warns that it hasn't verified the app, because the script is your own copy.`;
+  const steps = known || c ? [
+    `Open <b>script.google.com</b> and the project you made ${known ? 'for the monthly statement' : 'before'}. Replace everything there with the new script, and save.`, allow,
+    'Choose <b>Deploy</b>, then <b>Manage deployments</b>, the pencil, and under Version <b>New version</b>. Then choose <b>Deploy</b>. The link stays the same.',
+  ] : [
+    'Open <b>script.google.com</b>, choose <b>New project</b>, replace everything there with the script, and save.', allow,
+    'Choose <b>Deploy</b>, then <b>New deployment</b>, and pick the type <b>Web app</b>. Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>. Then choose <b>Deploy</b>.',
+    "Copy the <b>Web app URL</b> and paste it below. Don't share it with anyone.",
+  ];
+  const last = steps.length + 1; // copying the script comes first; the last step holds the form
   openSheet(`
-    ${sheetHead('Backup to Google Drive')}
     <form autocomplete="off" novalidate>
-      <p class="small muted">A small script in your Google account saves the copies${known ? '. It is the one that emails your monthly statement, and it needs a newer version once' : '. You set it up once'}. It is easiest on a computer.</p>
-      <ol class="steps">
-        <li>Copy the script.<div><button type="button" class="btn secondary small" data-copyscript>Copy script</button></div></li>
-        ${deploy}
-      </ol>
-      <div class="field"><label for="g-url">Web app URL</label><input id="g-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="400" value="${esc(c?.url || known || '')}" placeholder="Ends with /exec"></div>
-      <p class="hint" id="g-hint" role="alert">The script only uses its own folder, "${DRIVE_FOLDER}", although Google asks for access to your Drive.</p>
-      <button class="btn" type="submit">${c ? 'Save and back up' : 'Turn on and back up'}</button>
-      ${c ? '<button type="button" class="btn danger" data-driveoff style="margin-top:10px">Turn off</button>' : ''}
+      ${sheetHead('Backup to Google Drive')}
+      ${!guided ? '' : `<p class="small muted" data-step="1">A small script in your Google account saves the copies${known ? '. It is the one that emails your monthly statement, and it needs a newer version once' : '. You set it up once'}. It is easiest on a computer.</p>
+      <div class="form-label" data-stepname aria-live="polite"></div>
+      <div class="step" data-step="1">Copy the script.<button type="button" class="btn secondary" data-copyscript>Copy script</button></div>
+      ${steps.map((text, i) => `<div class="step" data-step="${i + 2}">${text}</div>`).join('')}`}
+      <div data-step="${last}">
+        <div class="field"><label for="g-url">Web app URL</label><input id="g-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="400" value="${esc(c?.url || known || '')}" placeholder="Ends with /exec"></div>
+        <p class="hint" id="g-hint" role="alert">The script only uses its own folder, "${DRIVE_FOLDER}", although Google asks for access to your Drive.</p>
+        ${c ? `${guided ? '' : '<button type="button" class="btn secondary" data-guide style="margin-bottom:10px">Show the setup steps</button>'}<button type="button" class="btn danger" data-driveoff>Turn off</button>` : ''}
+      </div>
+      <div class="sheet-foot two">${guided ? STEP_BUTTONS : ''}<button class="btn" type="submit" data-step="${last}">${c ? 'Save and back up' : 'Turn on and back up'}</button></div>
     </form>`, s => {
+    const move = guided ? setupSteps(s, last) : null;
     fetch('google/monthly-statement.gs').then(r => r.text()).then(t => { script = t; }).catch(() => {});
     const hint = m => { const h = s.querySelector('#g-hint'); if (h) { h.textContent = m; h.classList.add('bad'); } };
     s.onclick = async ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) askCloseSheet();
+      else if ('guide' in b.dataset) driveForm(true);
+      else if ('stepnext' in b.dataset) move(1);
+      else if ('stepback' in b.dataset) move(-1);
       else if ('copyscript' in b.dataset) {
         try { if (!script) throw new Error('not loaded'); await navigator.clipboard.writeText(script); toast('Script copied'); }
         catch (e) { toast('Could not copy the script. Try again in a moment.'); }
@@ -158,6 +167,7 @@ function driveForm() {
     };
     s.onsubmit = async ev => {
       ev.preventDefault();
+      if (s.querySelector('[type=submit]').hidden) return; // Enter pressed before the last step
       const url = s.querySelector('#g-url').value.trim();
       if (!SCRIPT_LINK.test(url)) return hint('This is not a web app link. It starts with script.google.com and ends with /exec.');
       const next = { url, device: c ? c.device : uid(), since: c ? c.since : new Date().toISOString(), at: '', entries: 0, pending: true, later: '' };
