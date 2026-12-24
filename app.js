@@ -1937,6 +1937,28 @@ function categoryForm(existing) {
 function historyList(entries, nameOf = () => '') {
   return `<div class="form-label detail-label">History</div>${entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, null, true, nameOf(e), veil)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}`;
 }
+/**
+ * Asks for one value on a sheet of its own, then goes back to the sheet it was opened from (`back`).
+ * `money` makes it an amount, where 0 is allowed; leaving it empty means 0 only when `emptyIsZero`. `save` gets the checked value.
+ */
+function askValue({ title, label, value, money: isMoney, emptyIsZero = false, hint = '', back, save }) {
+  sheetParent = back;
+  const shown = isMoney ? withCommas(String(value || (emptyIsZero ? '' : 0))) : value;
+  openSheet(`<form autocomplete="off" novalidate>${sheetHead(esc(title))}
+      <div class="field"><label for="ask-value">${esc(label)}</label><input id="ask-value" ${isMoney ? 'data-money inputmode="decimal" placeholder="Rs 0"' : 'maxlength="60"'} value="${esc(shown)}"></div>
+      ${hint ? `<p class="hint">${esc(hint)}</p>` : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div></form>`, s => {
+    const input = s.querySelector('#ask-value');
+    setTimeout(() => { if (input.isConnected) { input.focus(); input.select(); } }, 50);
+    s.onclick = ev => { if (ev.target.closest('[data-close]')) askCloseSheet(); };
+    s.onsubmit = ev => {
+      ev.preventDefault();
+      const typed = input.value.trim(), v = !isMoney ? typed : typed || emptyIsZero ? parseSigned(typed) : null;
+      if (isMoney ? v === null || v < 0 : !v) { toast(isMoney ? 'Enter a valid amount: digits only' : 'Enter a name'); input.focus(); return; }
+      save(v); persist(); render(); closeSheet(); toast('Saved');
+    };
+  });
+}
 /** The one figure a page is about, with how far along it is (0 to 1) when that makes sense. */
 const leadFigure = (label, v, share, left, right = '') => `<div class="small muted">${label}</div><div class="big-figure">${v}</div>
     ${share === null ? '' : `<div class="progress" aria-hidden="true"><div style="width:${Math.min(1, Math.max(0, share)) * 100}%"></div></div>`}
@@ -1962,7 +1984,7 @@ function personDetail(id, scroll = 0) {
       if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
       else if (b.dataset.act) entryForm(null, { action: b.dataset.act, personId: id });
       else if ('close' in b.dataset) closeSheet();
-      else if ('rename' in b.dataset) { const n = prompt('Name', p.name); if (n && n.trim()) { p.name = n.trim(); persist(); render(); personDetail(id); } }
+      else if ('rename' in b.dataset) askValue({ title: 'Rename', label: 'Name', value: p.name, back: () => personDetail(id), save: n => { p.name = n; } });
       else if ('writeoff' in b.dataset) {
         if (confirm(`Write off ${money(s.outstanding)} that ${p.name} owes you? It will count against this month's savings.`)) {
           db.entries.push({ id: uid(), type: 'writeoff', action: 'writeoff', amount: s.outstanding, date: today(), personId: id, note: '', createdAt: new Date().toISOString(), origin: 'manual' });

@@ -68,11 +68,7 @@ function cardDetail(id, scroll = 0) {
       if ('eye' in t.dataset) return; // see toggleAmounts
       if ('all' in t.dataset) { closeSheet(); VIEW_ACTIONS.accview(id); return; }
       if ('fix' in t.dataset) {
-        const v = prompt(`Amount on the bill of ${shortDate(b.date)}`, String(b.amount)); if (v === null) return;
-        const amount = /^[\s0.,]+$/.test(v) ? 0 : parseAmount(v);
-        if (amount === null) { toast('Enter a valid amount: digits only'); return; }
-        a.card.fixed = { date: b.date, amount };
-        persist(); render(); cardDetail(id); toast('Bill corrected');
+        askValue({ title: 'Correct the bill', label: `Amount on the bill of ${shortDate(b.date)}`, value: b.amount, money: true, back: () => cardDetail(id), save: amount => { a.card.fixed = { date: b.date, amount }; } });
         return;
       }
       sheetParent = () => cardDetail(id);

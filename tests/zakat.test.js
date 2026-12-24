@@ -39,8 +39,7 @@ test('set up, bank deduction, payment and next year', async () => {
   await page.fill('#z-nisab', '100000');
   await page.click('#sheet [type=submit]');
   assert.match(await flat(page, '#sheet'), /Zakat to pay \(2\.5%\) Rs 2,625/);
-  await page.evaluate(() => { window.prompt = () => '625'; });
-  await page.click('[data-taken]');
+  await page.click('[data-taken]'); await page.fill('#ask-value', '625'); await page.click('#sheet [type=submit]');
   await page.click('[data-payzakat]');
   assert.equal(await page.inputValue('#f-amount'), '2,000');
   await page.fill('#f-amount', '1500');

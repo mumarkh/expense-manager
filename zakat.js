@@ -137,10 +137,7 @@ function zakatSheet() {
       else if ('change' in b.dataset) { sheetParent = zakatSheet; zakatForm(); }
       else if ('nextyear' in b.dataset) nextZakat();
       else if ('taken' in b.dataset) {
-        const v = prompt('Zakat your bank has already taken', String(z.taken || '')); if (v === null) return;
-        const n = parseSigned(v);
-        if (n === null || n < 0) { toast('Enter a valid amount: digits only'); return; }
-        z.taken = n; persist(); render(); zakatSheet();
+        askValue({ title: 'Already taken by my bank', label: 'Zakat your bank has taken', value: z.taken, money: true, emptyIsZero: true, hint: 'It is taken off what is left to pay.', back: zakatSheet, save: n => { z.taken = n; } });
       } else if ('payzakat' in b.dataset) {
         sheetParent = zakatSheet;
         const acc = accById(defaultAccountId());

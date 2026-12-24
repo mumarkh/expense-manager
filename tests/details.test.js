@@ -130,3 +130,16 @@ test('on every screen: nothing smaller than 12 pixels, everything tapped at leas
   await context.close();
   assert.deepEqual(errors, []);
 });
+
+test('a person is renamed on a form of the app, which goes back to their page', async () => {
+  const { page, context, errors, sheet } = await open();
+  await page.click('[data-person]'); await page.click('[data-rename]');
+  await page.fill('#ask-value', '  '); await page.click('#sheet [type=submit]');
+  assert.equal(await page.isVisible('#ask-value'), true, 'a name is needed');
+  await page.fill('#ask-value', '<b>Ali</b> Raza'); await page.click('#sheet [type=submit]');
+  assert.match(await sheet(), /<b>Ali<\/b> Raza Rename Owes you/);
+  await page.click('[data-rename]'); await page.click('#sheet [data-close]');
+  assert.match(await sheet(), /Owes you/, '✕ goes back to the page too');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
