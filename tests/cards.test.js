@@ -110,7 +110,7 @@ test('History of all accounts keeps card purchases apart from money out, and the
   await checkScreen(page, '#view');
   await page.click('.tabs button[data-tab="history"]'); await checkScreen(page, '#view');
   const text = await flat(page, '#view');
-  assert.match(text, /Out Rs 5,000 · Card Rs 8,900/); assert.match(text, /Visa bill paid HBL −Rs 5,000/);
+  assert.match(text, /Out Rs 5,000 Card Rs 8,900/); assert.match(text, /Visa bill paid HBL −Rs 5,000/);
   await page.click('.tabs button[data-tab="invest"]'); await checkScreen(page, '#view');
   for (const call of ["cardDetail('cc')", "payCardForm('cc')", 'cardForm()', 'cardForm(cards()[0])', "entryForm(null, { action: 'pos', accountId: 'cc' })", 'accountForm()']) {
     await page.evaluate(call); await checkScreen(page, '#sheet', call);

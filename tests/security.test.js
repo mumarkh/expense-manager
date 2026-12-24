@@ -48,7 +48,7 @@ const visitAll = async page => {
     await page.click(`.tabs button[data-tab="${tab}"]`);
     await assertClean(page, tab);
     if (tab !== 'reports') continue;
-    for (const fold of ['method', 'acc']) if (await page.$(`[data-repopen="${fold}"]`)) { await page.click(`[data-repopen="${fold}"]`); await assertClean(page, 'paid ' + fold); }
+    if (await page.$('[data-repopen="paid"]')) { await page.click('[data-repopen="paid"]'); await assertClean(page, 'how you paid'); }
     for (const view of ['compared', 'savings', 'spending']) { await page.click(`[data-repview="${view}"]`); await assertClean(page, view); }
   }
 };
@@ -93,6 +93,7 @@ test('hostile backup: no payload runs on any screen or detail sheet', async () =
       await page.click('#sheet [data-close]');
     }
     await page.click('.tabs button[data-tab="history"]');
+    if (await page.$('[data-alldays="open"]')) await page.click('[data-alldays]');
     for (const id of ['x1', 'x2', 'x3', 'x4', 'x5', 'x6']) {
       await page.click(`[data-edit="${id}"]`); await assertClean(page, 'edit ' + id);
       await page.click('#sheet [data-close]');

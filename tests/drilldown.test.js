@@ -62,15 +62,14 @@ test('Reports year view lists the whole year with a month split', async () => {
   } finally { await context.close(); }
 });
 
-test('"How you paid" and "Paid from" rows open their entries', async () => {
+test('"How you paid" rows open their entries', async () => {
   const { page, context, errors } = await openApp(data());
   try {
     await page.click('.tabs button[data-tab="reports"]');
-    await page.click('[data-repopen="method"]');
-    await page.click('#view [data-spend="method:cash"]');
+    await page.click('[data-repopen="paid"]');
+    await page.click('#view [data-spend="acc:cash"]');
     assert.deepEqual(await sheetIds(page), ['g2']);
     await page.click('#sheet [data-close]');
-    await page.click('[data-repopen="acc"]');
     await page.click('#view [data-spend="acc:hbl"]');
     assert.deepEqual((await sheetIds(page)).sort(), ['g1', 'h1']);
     assert.deepEqual(errors, []);
@@ -116,14 +115,14 @@ test('"Full report" on Home jumps to this month in Reports', async () => {
   } finally { await context.close(); }
 });
 
-test('History shows a day\'s total when it has more than one entry', async () => {
+test('History shows each day with its number of entries and its total', async () => {
   const { page, context, errors } = await openApp(data());
   try {
     await page.click('.tabs button[data-tab="history"]');
     const heads = await page.$$eval('#view .day-line', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
     assert.equal(heads.length, 2);
-    assert.match(heads[0], /^\w+, 2 \w+$/, 'day 2: one expense, whose own row shows the amount');
-    assert.match(heads[1], /In Rs 90,000 · Out Rs 5,000$/, 'day 1: salary plus two expenses');
+    assert.match(heads[0], /^\w+, 2 \w+ 1 entry Out Rs [\d,]+$/, 'day 2: one expense');
+    assert.match(heads[1], /3 entries Out Rs 5,000 ?In Rs 90,000$/, 'day 1: salary plus two expenses');
 
     // One account: the day shows that account's money in and out.
     await page.click('#view [data-histacc="cash"]');
