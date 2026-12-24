@@ -361,7 +361,7 @@ const stamp = v => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v.sl
    does not know wait in `laterEntries`, uncounted, and the parts below are kept as they are,
    so all of it is there again when a version that knows them is installed. */
 const LATER_PARTS = ['budgets', 'zakat'];
-const LATER_SETTINGS = ['compareRate', 'lock'];
+const LATER_SETTINGS = ['compareRate'];
 const LATER_MOST = 5000; // values in one part
 
 /** A copy with only plain values, short texts and ordinary names. */
@@ -1132,6 +1132,7 @@ const SETTINGS_PAGES = {
       </div>` },
   backup: { title: 'Backup', html: () => driveCard() + backupCard() },
   statement: { title: 'Monthly statement', html: () => statementCard() },
+  lock: { title: 'App lock', html: () => lockPage() },
   app: { title: updater ? 'App updates' : 'Install on your phone', html: () => (updater ? updateSettingsCard() : `<div class="card">
         <p class="small muted" style="margin:0"><b>Android (Chrome):</b> menu ⋮ → <i>Install app</i> or <i>Add to Home screen</i>.<br>
         <b>iPhone (Safari):</b> Share button → <i>Add to Home Screen</i>.</p>
@@ -1161,6 +1162,7 @@ function settingsList() {
     row('data-wipe', '🗑️', 'Delete all data', '', 'bad'),
   ]) + group('App', [
     row('data-theme', `<span class="theme-dot pat" data-pat="${theme.pattern}" style="${gradientOf(theme)}"></span>`, 'App theme', themeName(theme)),
+    ...(Lock.plugin ? [row('data-page="lock"', '🔒', 'App lock', Lock.on ? 'On' : 'Off')] : []),
     updater ? row('data-page="app"', '⬆️', 'App updates', newVersion ? '<span class="badge growing">New version</span>' : esc(upd.current))
       : row('data-page="app"', '📲', 'Install on your phone'),
   ]);
@@ -2258,6 +2260,7 @@ const VIEW_ACTIONS = {
   newcat: () => categoryForm(),
   theme: () => themeForm(),
   recurring: () => recurringList(),
+  lock: v => lockAction(v),
   budgets: () => budgetForm(),
   comparerate: () => compareRateForm(),
   search: () => openSearch(),
@@ -2367,7 +2370,8 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 const appPlugin = nativePlugin('App');
 if (appPlugin) {
   appPlugin.addListener('backButton', () => {
-    if (!$('#sheet').hidden) askCloseSheet();
+    if (Lock.locked) appPlugin.exitApp();
+    else if (!$('#sheet').hidden) askCloseSheet();
     else if (ui.settingsPage || ui.search) showTab(ui.tab);
     else if (ui.tab !== 'home') showTab('home');
     else appPlugin.exitApp();
