@@ -182,15 +182,11 @@ const recurAmount = r => (r.varies ? 'About ' : '') + money(expectedAmount(r));
 /** Home: what to confirm now and what comes next. Empty until something recurring is set up. */
 function dueCard() {
   const all = activeRecurring(); if (!all.length) return '';
-  const due = all.filter(isDue), next = all.find(r => !isDue(r));
-  const foot = `<div class="row between small due-foot"><span class="muted">${next ? `Next: ${esc(next.name)}, ${esc(shortDate(next.next))}` : 'Nothing else coming up'}</span>
-    <button class="btn small secondary" data-recurring>See all</button></div>`;
-  if (!due.length) return `<div class="card due-card calm">${foot}</div>`;
-  return `<div class="card due-card">
-    <div class="row between"><h2>Due now</h2><span class="small muted">${due.length} to confirm</span></div>
-    <ul class="list">${due.map(r => recurRow(r, dueText(r.next),
-      `<div class="right"><div class="amt">${recurAmount(r)}</div><button class="btn small" data-paid="${esc(r.id)}" aria-label="${esc(doneWord(r) + ': ' + r.name)}">${doneWord(r)}</button></div>`)).join('')}</ul>
-    ${foot}</div>`;
+  const due = all.filter(isDue), next = all[0];
+  // Tapping a row opens the whole list; only its button confirms the payment.
+  if (!due.length) return `<div class="card due-card calm"><ul class="list">${recurRow(next, `Next: ${esc(shortDate(next.next))} · ${recurAmount(next)}`, '<span class="muted">›</span>', 'class="tap" data-recurring')}</ul></div>`;
+  return `<div class="card due-card"><ul class="list">${due.map(r => recurRow(r, `${dueText(r.next)} · ${recurAmount(r)}`,
+    `<button class="btn small" data-paid="${esc(r.id)}" aria-label="${esc(doneWord(r) + ': ' + r.name)}">${doneWord(r)}</button>`, 'class="tap" data-recurring')).join('')}</ul></div>`;
 }
 
 function recurringList(scroll = 0) {

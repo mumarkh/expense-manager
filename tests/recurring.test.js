@@ -50,7 +50,7 @@ test('due dates: month ends, leap days, weeks and years', async () => {
 
 test('Paid records a fixed amount at once, a double tap does not pay the next item, and deleting the entry makes it due again', async () => {
   const { page, db, item, errors } = await open([rent(), rent({ id: 'fee', name: 'School fee', amount: 9000 })]);
-  assert.match(await page.innerText('.due-card'), /2 to confirm[\s\S]*House rent[\s\S]*Due today/);
+  assert.match(await page.innerText('.due-card'), /House rent[\s\S]*Due today/);
   await page.evaluate(() => { document.querySelector('[data-paid]').click(); document.querySelector('[data-paid]').click(); });
   let d = await db();
   assert.equal(d.entries.length, 1);

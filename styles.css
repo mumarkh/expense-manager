@@ -318,12 +318,10 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 
 /* Recurring entries: what is due, on Home */
 .due-card { border-color: var(--brand); background: linear-gradient(160deg, var(--brand-soft), var(--card) 70%); }
-.due-card h2 { margin: 0; }
+.due-card { padding: 2px 14px; }
 .due-card .entry-name { font-size: 1rem; }
-.due-card .right .btn { margin-top: 5px; padding: 7px 14px; }
-.due-foot { border-top: 1px solid var(--line); padding-top: 10px; }
-.due-card.calm { border-color: var(--line); background: var(--card); padding: 10px 14px; }
-.due-card.calm .due-foot { border-top: 0; padding-top: 0; }
+.due-card .btn { min-width: 76px; min-height: 48px; }
+.due-card.calm { border-color: var(--line); background: var(--card); }
 
 /* Backup */
 #backup-card .list { margin-bottom: 6px; }
@@ -393,3 +391,19 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .toast:has(button) { display: flex; align-items: center; gap: 6px; width: max-content; max-width: calc(100vw - 32px); padding: 0 6px 0 16px; }
 .toast[hidden] { display: none; }
 .toast button { border: 0; background: none; min-height: 48px; padding: 0 12px; font-weight: 700; text-decoration: underline; }
+
+/* Home: one card for the month */
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px 0 2px; }
+.card-top h2 { margin: 0; }
+.link-btn { flex: none; min-height: 48px; padding: 0 0 0 12px; border: 0; background: none; color: var(--brand); font-weight: 700; font-size: .92rem; }
+.big-figure { font-size: 1.75rem; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.split { display: flex; gap: 2px; height: 12px; margin: 10px 0 0; border-radius: 6px; overflow: hidden; }
+.split > div { background: var(--brand); }
+.split > .spent { background: #c4703a; }
+.split-text { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 6px; }
+.split-text .saved { color: var(--brand); }
+.area-label { margin: 16px 0 0; }
+.area-name { min-width: 0; overflow-wrap: anywhere; }
+.area-share { width: 36px; text-align: right; }
+.recent .title { white-space: normal; overflow-wrap: anywhere; }
+.recent .entry-name { font-size: 1rem; font-weight: 600; }

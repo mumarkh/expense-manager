@@ -18,9 +18,9 @@ test('one eye shows or hides every balance', async () => {
   const text = () => page.innerText('.money-card');
   assert.doesNotMatch(await text(), /Rs 130,000|Rs 125,000|Rs 5,000/);
   assert.equal(await page.isVisible('#eye-all'), true);
-  assert.equal((await page.$$('#view [data-reveal]')).length, 1, 'only one eye, next to the total');
+  assert.equal((await page.$$('#view [data-reveal]')).length, 0, 'only one eye, in the top bar');
 
-  await page.click('[data-reveal]');
+  await page.click('#eye-all');
   for (const v of ['130,000', '125,000', '5,000']) assert.match(await text(), new RegExp('Rs ' + v));
   await page.click('#eye-all');
   assert.doesNotMatch(await text(), /Rs 130,000|Rs 125,000|Rs 5,000/);
