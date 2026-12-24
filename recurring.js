@@ -272,7 +272,7 @@ function recurringConfirm(id) {
 function recurringForm(existing) {
   const now = new Date();
   const st = existing ? { ...existing, amount: String(existing.amount) }
-    : { name: '', action: 'sendpay', amount: '', varies: false, accountId: defaultAccountId(), categoryId: db.categories[0].id,
+    : { name: '', action: 'sendpay', amount: '', varies: false, accountId: defaultAccountId(), categoryId: null,
       every: 'month', day: now.getDate(), remind: 1 };
   st.kind = recurKind(st).id;
   st.weekday = st.every === 'week' ? st.day : now.getDay();
@@ -301,8 +301,9 @@ function recurringForm(existing) {
     if (!db.committees.some(c => c.id === st.committeeId)) st.committeeId = db.committees[0]?.id;
     if (!db.investments.some(i => i.id === st.investmentId)) st.investmentId = db.investments[0]?.id;
     let extra = '';
-    if (st.kind === 'expense') extra = `<div class="field"><label>Category</label>${chipRow('categoryId', db.categories, st.categoryId)}</div>`;
-    else if (st.kind === 'income') extra = `<div class="field"><label>Kind of income</label>${chipRow('action', [{ id: 'salary', name: 'Salary' }, { id: acc.kind === 'cash' ? 'found' : 'otherin', name: 'Other income' }], st.action)}</div>`;
+    const cat = db.categories.find(c => c.id === st.categoryId), row = (...x) => formRow(st.open, ...x);
+    if (st.kind === 'expense') extra = row('category', 'Category', cat ? `${esc(cat.emoji)} ${esc(cat.name)}` : '<span class="muted">Choose one</span>', chipRow('categoryId', db.categories, st.categoryId));
+    else if (st.kind === 'income') extra = row('income', 'Income', st.action === 'salary' ? 'Salary' : 'Other income', chipRow('action', [{ id: 'salary', name: 'Salary' }, { id: acc.kind === 'cash' ? 'found' : 'otherin', name: 'Other income' }], st.action));
     else if (st.kind === 'committee') extra = db.committees.length
       ? `<div class="field"><label>Committee</label>${chipRow('committeeId', db.committees, st.committeeId)}</div><p class="hint">Reminders stop after the last installment.</p>`
       : '<p class="hint bad">Create the committee first on the Savings tab.</p>';
@@ -312,27 +313,29 @@ function recurringForm(existing) {
     const seg = (field, items, cur) => `<div class="seg">${items.map(([v, label]) => `<button type="button" data-set="${field}" data-v="${v}" class="${String(cur) === String(v) ? 'active' : ''}">${label}</button>`).join('')}</div>`;
     const dayInput = label => `<div class="field grow"><label for="r-day">${label}</label><input id="r-day" inputmode="numeric" maxlength="2" value="${esc(st.monthDay)}"></div>`;
 
+    const methods = [{ id: 'sendpay', name: 'Bank transfer' }, { id: 'online', name: 'Online' }, { id: 'pos', name: 'Card' }];
+    const remind = RECUR_REMIND.map(([n, name]) => ({ id: String(n), name }));
     s.innerHTML = `
-      <h3>${existing ? 'Edit recurring entry' : 'New recurring entry'}</h3>
       <form autocomplete="off">
-      <div class="field"><label for="r-name">Name</label><input id="r-name" maxlength="60" value="${esc(st.name)}" placeholder="${{ expense: 'e.g. House rent', income: 'e.g. Salary', committee: 'e.g. Office committee', investment: 'e.g. Monthly mutual fund' }[st.kind]}"></div>
-      <div class="field"><label for="r-amount">${st.varies ? 'Usual amount' : 'Amount'}</label><input id="r-amount" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(st.amount)))}"></div>
-      <div class="field">${seg('varies', [['', 'Same every time'], ['1', 'Changes each time']], st.varies ? '1' : '')}</div>
-      <div class="field"><label>Type</label>${chipRow('kind', RECUR_KINDS, st.kind)}</div>
-      ${extra}
-      <div class="field"><label>Repeats</label>${seg('every', [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], st.every)}</div>
-      ${st.every === 'week' ? `<div class="field"><label>Day of the week</label>${chipRow('weekday', [1, 2, 3, 4, 5, 6, 0].map(d => ({ id: String(d), name: DAYS[d] })), String(st.weekday))}</div>`
+      ${sheetHead(existing ? 'Edit recurring entry' : 'New recurring entry')}
+      ${chipRow('kind', RECUR_KINDS, st.kind)}
+      <label class="big-amount"><span>${st.varies ? 'About Rs' : 'Rs'}</span><input id="r-amount" data-money inputmode="decimal" placeholder="0" value="${esc(withCommas(String(st.amount)))}" aria-label="${st.varies ? 'Usual amount' : 'Amount'} in PKR"></label>
+      ${seg('varies', [['', 'Same every time'], ['1', 'Changes each time']], st.varies ? '1' : '')}
+      <div class="form-rows wide">
+        <label class="form-row"><span class="l">Name</span><input id="r-name" class="grow" maxlength="60" value="${esc(st.name)}" placeholder="${{ expense: 'e.g. House rent', income: 'e.g. Salary', committee: 'e.g. Office committee', investment: 'e.g. Monthly mutual fund' }[st.kind]}"></label>
+        ${extra}
+        ${row('account', st.kind === 'income' ? 'Received in' : 'Paid from', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', accs, st.accountId))}
+        ${st.kind === 'expense' && acc.kind !== 'cash' ? row('method', 'Paid by', esc(methods.find(m => m.id === st.action)?.name || ''), chipRow('action', methods, st.action)) : ''}
+        ${row('remind', 'Remind me', esc(remind.find(x => x.id === String(st.remind))?.name || ''), chipRow('remind', remind, String(st.remind)))}
+      </div>
+      <div class="form-label detail-label">Repeats</div>
+      ${seg('every', [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], st.every)}
+      <div class="repeat-day">${st.every === 'week' ? chipRow('weekday', [1, 2, 3, 4, 5, 6, 0].map(d => ({ id: String(d), name: DAYS[d] })), String(st.weekday))
         : st.every === 'month' ? dayInput('Day of the month')
-        : `<div class="row">${dayInput('Day')}<div class="field grow"><label for="r-month">Month</label><select id="r-month">${MONTHS_FULL.map((m, i) => `<option value="${i + 1}" ${i + 1 === Number(st.month) ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>`}
+        : `<div class="row">${dayInput('Day')}<div class="field grow"><label for="r-month">Month</label><select id="r-month">${MONTHS_FULL.map((m, i) => `<option value="${i + 1}" ${i + 1 === Number(st.month) ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>`}</div>
       <p class="hint" id="r-first">${esc(hint())}</p>
-      <div class="field"><label>${st.kind === 'income' ? 'Received in' : 'Paid from'}</label>${chipRow('accountId', accs, st.accountId)}</div>
-      ${st.kind === 'expense' && acc.kind !== 'cash' ? `<div class="field"><label>Paid by</label>${chipRow('action', [{ id: 'sendpay', name: 'Bank transfer' }, { id: 'online', name: 'Online' }, { id: 'pos', name: 'Card' }], st.action)}</div>` : ''}
-      <div class="field"><label>Remind me</label>${chipRow('remind', RECUR_REMIND.map(([n, name]) => ({ id: String(n), name })), String(st.remind))}</div>
-      <button class="btn" type="submit">Save</button>
-      <div class="btn-row">
-        ${existing ? '<button type="button" class="btn danger" data-del>Delete</button>' : ''}
-        <button type="button" class="btn secondary" data-close>Cancel</button>
-      </div></form>`;
+      ${existing ? '<button type="button" class="btn danger" data-del>Delete</button>' : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div></form>`;
   };
   const capture = s => {
     st.name = s.querySelector('#r-name').value;
@@ -346,9 +349,17 @@ function recurringForm(existing) {
     s.oninput = () => { capture(s); s.querySelector('#r-first').textContent = hint(); };
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      const { set, v } = b.dataset;
-      if (set) {
+      const { set, v, open } = b.dataset;
+      if (open) {
         capture(s);
+        st.open = st.open === open ? null : open;
+        const top = s.scrollTop;
+        draw(s); s.scrollTop = top;
+        s.querySelector(`[data-open="${open}"]`).focus({ preventScroll: true });
+        s.querySelector('.form-choices')?.scrollIntoView({ block: 'nearest' });
+      } else if (set) {
+        capture(s);
+        st.open = null;
         st[set] = set === 'varies' ? v === '1' : set === 'remind' ? Number(v) : v;
         if (set === 'kind') st.action = RECUR_KINDS.find(k => k.id === v).actions[0];
         // A committee's installment is already known.
@@ -362,7 +373,7 @@ function recurringForm(existing) {
         if (!confirm(`Stop and delete "${existing.name}"? Entries already recorded stay in your history. ${CAN_RESTORE}`)) return;
         moveToTrash('recurring', existing);
         persist(); closeSheet(); render(); toast('Moved to Recently deleted');
-      } else if ('close' in b.dataset) closeSheet();
+      } else if ('close' in b.dataset) askCloseSheet();
     };
     s.onsubmit = ev => {
       ev.preventDefault();

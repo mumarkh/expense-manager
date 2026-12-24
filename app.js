@@ -680,14 +680,14 @@ function statement(r, acc) {
 }
 
 /** One entry in a list: signed as it changed one account (`accId`) or all your accounts together. */
-function entryRow(e, accId, dated = false) {
+function entryRow(e, accId, dated = false, name = '') {
   const t = entryTitle(e);
   const note = (e.note || '').trim(); // the description leads; the category drops to the small line
   const d = accId ? delta(e, accId) : netChange(e);
-  const sub = entrySub(e, note ? t.name : t.kind, dated);
+  const sub = entrySub(e, name ? '' : note ? t.name : t.kind, dated);
   return `<li class="tap" data-edit="${esc(e.id)}">
     <div class="emoji">${esc(t.emoji)}</div>
-    <div class="grow"><div class="entry-name">${esc(note || t.short || t.name)}</div>${sub ? `<div class="small muted">${esc(sub)}</div>` : ''}</div>
+    <div class="grow"><div class="entry-name">${esc(note || name || t.short || t.name)}</div>${sub ? `<div class="small muted">${esc(sub)}</div>` : ''}</div>
     <span class="amt ${d > 0 ? 'good' : d < 0 ? '' : 'muted'}">${d ? (d > 0 ? '+' : '−') + money(Math.abs(d)) : money(e.amount)}</span></li>`;
 }
 const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -884,10 +884,28 @@ function renderTopbar() {
   eye.setAttribute('aria-pressed', String(ui.showAmounts));
 }
 
+/** Rows that open something are announced as buttons and reachable by keyboard, unless they hold a button of their own. */
+function tapRowsAsButtons(root) {
+  for (const li of root.querySelectorAll('li.tap')) if (!li.querySelector('button')) { li.tabIndex = 0; li.setAttribute('role', 'button'); }
+}
+document.addEventListener('keydown', ev => {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('li.tap[role="button"]')) { ev.preventDefault(); ev.target.click(); }
+});
+// The + button would cover amounts, so it steps aside while scrolling down and returns on the way up.
+let lastScroll = 0;
+window.addEventListener('scroll', () => {
+  const y = Math.max(0, window.scrollY);
+  if (Math.abs(y - lastScroll) < 8) return;
+  $('#fab').classList.toggle('away', y > lastScroll && y > 40);
+  lastScroll = y;
+}, { passive: true });
+
 function render() {
   ui.hasSecrets = false;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   $('#view').innerHTML = VIEWS[ui.tab]();
+  tapRowsAsButtons($('#view'));
+  $('#fab').classList.remove('away');
   $('#fab').hidden = ui.tab === 'settings'; // it would cover the last rows
   renderTopbar();
 }
@@ -1278,6 +1296,7 @@ function openSheet(html, onMount) {
   s.scrollTop = 0;
   document.body.style.overflow = 'hidden';
   onMount && onMount(s);
+  tapRowsAsButtons(s);
 }
 function closeSheet(fromBack = false) {
   $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
@@ -1333,8 +1352,8 @@ function spendDetail(q) {
       <div class="chart-labels">${MONTHS.map(m => `<span>${esc(m[0])}</span>`).join('')}</div>`;
   }
   openSheet(`
-    <div class="row between"><h3 style="margin:0">${esc(by.title(q.key))}</h3><button class="btn small secondary" data-close aria-label="Close">✕</button></div>
-    <div class="small muted" style="margin-top:4px">${esc(r.label)}</div>
+    ${sheetHead(esc(by.title(q.key)))}
+    <div class="small muted">${esc(r.label)}</div>
     <div class="stats" style="margin-top:12px">
       ${stat('Spent', money(total), `<div class="small muted">${share}% of spending · ${items.length} ${items.length === 1 ? 'entry' : 'entries'}</div>`, 'big solo')}
     </div>
@@ -1342,8 +1361,7 @@ function spendDetail(q) {
     ${items.length ? [...groups.entries()].map(([date, list]) => `
       ${dayHead(date, sum(list))}
       <ul class="list">${list.map(e => entryRow(e)).join('')}</ul>`).join('')
-      : '<div class="empty">No expenses here any more.</div>'}
-    <div class="btn-row"><button class="btn secondary" data-close>Close</button></div>`, s => {
+      : '<div class="empty">No expenses here any more.</div>'}`, s => {
     if (q.scroll) s.scrollTop = q.scroll;
     openedDetail = () => spendDetail({ ...q, scroll: s.scrollTop });
     s.onclick = ev => {
@@ -1356,6 +1374,9 @@ function spendDetail(q) {
     };
   });
 }
+/** A setting on one line of a form; `open` is the key of the row whose choices are showing. */
+const formRow = (open, key, label, value, choices) => `<button type="button" class="form-row" data-open="${key}" aria-expanded="${open === key}"><span class="l">${label}</span><span class="grow title">${value}</span><span class="chev muted">${ICON.chevron}</span></button>
+    ${open === key ? `<div class="form-choices">${choices}</div>` : ''}`;
 const chipRow = (field, items, selected) => `<div class="chips">${items.map(x => `<button type="button" class="chip ${x.id === selected ? 'active' : ''}" data-set="${field}" data-v="${esc(x.id)}">${x.emoji ? esc(x.emoji) + ' ' : ''}${esc(x.name)}</button>`).join('')}</div>`;
 
 /* ----- Add / edit an entry ----- */
@@ -1450,9 +1471,6 @@ function entryForm(existing, preset = {}) {
         ${on ? targetHtml() : ''}</li>`;
     }).join('')}</ul>`;
   };
-  /** A setting on one line that opens its choices when tapped. */
-  const formRow = (key, label, value, choices) => `<button type="button" class="form-row" data-open="${key}" aria-expanded="${st.open === key}"><span class="l">${label}</span><span class="grow title">${value}</span><span class="chev muted">${ICON.chevron}</span></button>
-    ${st.open === key ? `<div class="form-choices">${choices}</div>` : ''}`;
   const dateText = d => (d === today() ? 'Today' : d === isoDate(addDays(new Date(), -1)) ? 'Yesterday' : isValidDate(d) ? prettyDate(d) : 'Choose a date');
 
   const draw = s => {
@@ -1467,8 +1485,8 @@ function entryForm(existing, preset = {}) {
       <label class="big-amount"><span>Rs</span><input id="f-amount" data-money inputmode="decimal" placeholder="0" value="${esc(st.amount)}" aria-label="Amount in PKR"></label>
       ${st.mode === 'spent' ? categoryHtml() : actionHtml(acc)}
       <div class="form-rows">
-        ${formRow('account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts), st.accountId))}
-        ${st.mode === 'spent' && methods.length > 1 ? formRow('method', 'Paid by', esc(METHOD_LABEL[act.method]), chipRow('action', methods, st.action)) : ''}
+        ${formRow(st.open, 'account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts), st.accountId))}
+        ${st.mode === 'spent' && methods.length > 1 ? formRow(st.open, 'method', 'Paid by', esc(METHOD_LABEL[act.method]), chipRow('action', methods, st.action)) : ''}
         <label class="form-row"><span class="l">Date</span><span class="grow title" id="f-datetext">${esc(dateText(st.date))}</span><span class="chev muted">${ICON.chevron}</span><input type="date" id="f-date" value="${esc(st.date)}" aria-label="Date"></label>
         <label class="form-row"><span class="l">Note</span><input id="f-note" class="grow" value="${esc(st.note)}" placeholder="Optional, e.g. Imtiaz" maxlength="120"></label>
       </div>
@@ -1643,8 +1661,8 @@ function accountForm(existing) {
   const used = existing ? db.entries.some(e => e.accountId === existing.id || e.toAccountId === existing.id) : false;
   let kind = existing?.kind || 'bank';
   openSheet(`
-    <h3>${existing ? 'Edit account' : 'New account'}</h3>
     <form autocomplete="off">
+      ${sheetHead(existing ? 'Edit account' : 'New account')}
       <div class="seg" style="margin-bottom:12px">
         <button type="button" data-kind="bank" class="${kind === 'bank' ? 'active' : ''}" ${used ? 'disabled' : ''}>🏦 Bank</button>
         <button type="button" data-kind="cash" class="${kind === 'cash' ? 'active' : ''}" ${used ? 'disabled' : ''}>💵 Cash</button>
@@ -1655,18 +1673,15 @@ function accountForm(existing) {
       </div>
       <div class="field"><label for="a-open">Starting balance</label><input id="a-open" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(existing?.opening || '')))}"></div>
       <div class="field"><label for="a-num">Last 4 digits of account (optional)</label><input id="a-num" inputmode="numeric" maxlength="4" value="${esc(existing?.number || '')}" placeholder="Helps match bank SMS later"></div>
-      ${existing ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="a-closed" ${existing.closed ? 'checked' : ''}> Account is closed (hide it when adding entries)</label>` : ''}
-      <button class="btn" type="submit">Save</button>
-      <div class="btn-row">
-        ${existing && !used ? '<button type="button" class="btn danger" data-delacct>Delete</button>' : ''}
-        <button type="button" class="btn secondary" data-close>Cancel</button>
-      </div>
+      ${existing ? `<label class="check"><input type="checkbox" id="a-closed" ${existing.closed ? 'checked' : ''}> Account is closed (hide it when adding entries)</label>` : ''}
       ${used ? '<p class="small muted">This account has entries, so it can be closed but not deleted.</p>' : ''}
+      ${existing && !used ? '<button type="button" class="btn danger" data-delacct>Delete account</button>' : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div>
     </form>`, s => {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.dataset.kind) { kind = b.dataset.kind; s.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('active', x.dataset.kind === kind)); const em = s.querySelector('#a-emoji'); if (['🏦', '💵'].includes(em.value)) em.value = kind === 'cash' ? '💵' : '🏦'; }
-      else if ('close' in b.dataset) closeSheet();
+      else if ('close' in b.dataset) askCloseSheet();
       else if ('delacct' in b.dataset) {
         if (db.accounts.length <= 1) { toast('Keep at least one account'); return; }
         if (!confirm(`Delete "${existing.name}"? ${CAN_RESTORE}`)) return;
@@ -1734,8 +1749,8 @@ function categoryForm(existing) {
   let color = existing?.color || PALETTE[db.categories.length % PALETTE.length];
   const used = existing ? db.entries.filter(e => e.type === 'expense' && e.categoryId === existing.id).length : 0;
   openSheet(`
-    <h3>${existing ? 'Edit category' : 'New category'}</h3>
     <form>
+      ${sheetHead(existing ? 'Edit category' : 'New category')}
       <div class="row">
         <div class="field" style="width:80px"><label for="c-emoji">Icon</label><input id="c-emoji" maxlength="4" value="${esc(existing?.emoji || '🏷️')}" style="text-align:center"></div>
         <div class="field grow"><label for="c-name">Name</label><input id="c-name" required maxlength="40" value="${esc(existing?.name)}" placeholder="e.g. Kids"></div>
@@ -1745,12 +1760,9 @@ function categoryForm(existing) {
           `<button type="button" class="icon-opt" data-icon="${esc(i.e)}" title="${esc(i.n)}" aria-label="${esc(i.n)}">${esc(i.e)}</button>`).join('')}</div>`).join('')}</div>
         <p class="small muted" style="margin:6px 0 0">Or type any emoji in the Icon box.</p></div>
       <div class="field"><label>Colour</label><div class="chips">${PALETTE.map(p => `<button type="button" class="chip swatch ${p === color ? 'active' : ''}" data-color="${p}" style="background:${p}" aria-label="Colour ${p}"></button>`).join('')}</div></div>
-      <button class="btn" type="submit">Save</button>
-      <div class="btn-row">
-        ${existing ? '<button type="button" class="btn danger" data-delcat>Delete</button>' : ''}
-        <button type="button" class="btn secondary" data-close>Cancel</button>
-      </div>
+      ${existing ? '<button type="button" class="btn danger" data-delcat>Delete category</button>' : ''}
       ${existing && used ? `<p class="small muted">${used} expense(s) use this category. Deleting it moves them to "Other".</p>` : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div>
     </form>`, s => {
     const emojiIn = s.querySelector('#c-emoji'), nameIn = s.querySelector('#c-name'), iconName = s.querySelector('#c-icon-name');
     let iconPicked = !!existing; // once chosen by hand (or when editing), typing the name no longer changes the icon
@@ -1767,7 +1779,7 @@ function categoryForm(existing) {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.dataset.icon) { emojiIn.value = b.dataset.icon; iconPicked = true; showIcon(); }
       else if (b.dataset.color) { color = b.dataset.color; s.querySelectorAll('[data-color]').forEach(c => c.classList.toggle('active', c.dataset.color === color)); }
-      else if ('close' in b.dataset) closeSheet();
+      else if ('close' in b.dataset) askCloseSheet();
       else if ('delcat' in b.dataset) {
         if (db.categories.length <= 1) { toast('Keep at least one category'); return; }
         if (!confirm(`Delete "${existing.name}"? ${CAN_RESTORE}`)) return;
@@ -1789,25 +1801,27 @@ function categoryForm(existing) {
   });
 }
 
-function historyList(entries, accId) {
-  return entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, accId, true)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>';
+/** `nameOf` can name entries that have no note of their own. */
+function historyList(entries, nameOf = () => '') {
+  return `<div class="form-label detail-label">History</div>${entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, null, true, nameOf(e))).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}`;
 }
+/** The one figure a page is about, with how far along it is (0 to 1) when that makes sense. */
+const leadFigure = (label, v, share, left, right = '') => `<div class="small muted">${label}</div><div class="big-figure">${v}</div>
+    ${share === null ? '' : `<div class="progress" aria-hidden="true"><div style="width:${Math.min(1, Math.max(0, share)) * 100}%"></div></div>`}
+    <div class="split-text small muted"><span>${left}</span><span>${right}</span></div>`;
+const factRow = (label, value, note = '') => `<div class="fact"><div class="grow">${label}</div><div class="right"><b>${value}</b>${note ? `<div class="small muted">${note}</div>` : ''}</div></div>`;
 
 function personDetail(id, scroll = 0) {
   const p = db.people.find(x => x.id === id); if (!p) return;
   const s = personSummary(p);
   openSheet(`
-    <div class="row between"><h3 style="margin:0">${esc(p.name)}</h3><button class="btn small secondary" data-rename>Rename</button></div>
-    <div class="stats" style="margin-top:12px">
-      ${stat('Owes you', money(s.outstanding), '', 'big solo')}
-      ${stat('Lent', money(s.lent))}${stat('Returned', money(s.returned))}
-      ${s.writtenOff ? stat('Written off', money(s.writtenOff)) : ''}
-    </div>
-    <div class="btn-row"><button class="btn" data-act="lend">Lend more</button><button class="btn secondary" data-act="repay">Money returned</button></div>
-    ${s.outstanding > 0.5 ? '<button class="btn danger" data-writeoff style="margin-top:8px">Won\'t come back: write off</button>' : ''}
-    <h3 style="margin-top:16px">History</h3>
+    ${sheetHead(esc(p.name), '<button type="button" class="link-btn" data-rename>Rename</button>')}
+    ${leadFigure('Owes you', money(s.outstanding), s.lent ? (s.returned + s.writtenOff) / s.lent : null, s.lent ? `Returned ${money(s.returned)} of ${money(s.lent)}` : 'Nothing lent yet')}
+    ${s.writtenOff ? factRow('Written off', money(s.writtenOff)) : ''}
     ${historyList(s.entries)}
-    <div class="btn-row">${!s.entries.length ? '<button class="btn danger" data-delperson>Delete</button>' : ''}<button class="btn secondary" data-close>Close</button></div>`, el => {
+    ${s.outstanding > 0.5 ? '<button class="btn danger" data-writeoff style="margin-top:12px">Won\'t come back: write off</button>' : ''}
+    ${!s.entries.length ? '<button class="btn danger" data-delperson>Delete</button>' : ''}
+    <div class="sheet-foot two">${(s.outstanding > 0.5 ? ['repay', 'lend'] : ['lend', 'repay']).map((a, i) => `<button class="btn ${i ? 'secondary' : ''}" data-act="${a}">${a === 'lend' ? 'Lend more' : 'Money returned'}</button>`).join('')}</div>`, el => {
     el.scrollTop = scroll;
     openedDetail = () => personDetail(id, el.scrollTop);
     el.onclick = ev => {
@@ -1830,8 +1844,8 @@ function personDetail(id, scroll = 0) {
 function committeeForm(existing) {
   const c = existing || { name: '', installment: '', months: 12, payoutTurn: 1, startMonth: today().slice(0, 7) };
   openSheet(`
-    <h3>${existing ? 'Edit committee' : 'New committee'}</h3>
     <form autocomplete="off">
+      ${sheetHead(existing ? 'Edit committee' : 'New committee')}
       <div class="field"><label for="m-name">Name</label><input id="m-name" required maxlength="40" value="${esc(c.name)}" placeholder="e.g. Office committee"></div>
       <div class="row">
         <div class="field grow"><label for="m-inst">Monthly installment</label><input id="m-inst" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(c.installment)))}"></div>
@@ -1842,8 +1856,8 @@ function committeeForm(existing) {
         <div class="field" style="width:34%"><label for="m-turn">My payout turn</label><input id="m-turn" inputmode="numeric" value="${esc(c.payoutTurn)}"></div>
       </div>
       <p class="hint" id="m-sum"></p>
-      <button class="btn" type="submit">Save</button>
-      <div class="btn-row">${existing && !committeeSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delcom>Delete</button>' : ''}<button type="button" class="btn secondary" data-close>Cancel</button></div>
+      ${existing && !committeeSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delcom>Delete committee</button>' : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div>
     </form>`, s => {
     const upd = () => {
       const inst = parseAmount(s.querySelector('#m-inst').value) || 0, n = parseInt(s.querySelector('#m-months').value, 10) || 0;
@@ -1853,7 +1867,7 @@ function committeeForm(existing) {
     upd(); s.oninput = upd;
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if ('close' in b.dataset) closeSheet();
+      if ('close' in b.dataset) askCloseSheet();
       else if ('delcom' in b.dataset && confirm(`Delete this committee? ${CAN_RESTORE}`)) { moveToTrash('committee', existing, { recurring: db.recurring.filter(r => r.committeeId === existing.id) }); db.recurring = db.recurring.filter(r => r.committeeId !== existing.id); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
     };
     s.onsubmit = ev => {
@@ -1875,20 +1889,15 @@ function committeeForm(existing) {
 
 function committeeDetail(id, scroll = 0) {
   const c = db.committees.find(x => x.id === id); if (!c) return;
-  const s = committeeSummary(c);
+  const s = committeeSummary(c), owing = s.net < -0.5;
+  const installments = s.entries.filter(e => e.type === 'committee_pay').sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+  const nameOf = e => (e.type === 'committee_pay' ? `Installment ${installments.indexOf(e) + 1}` : 'Payout received');
   openSheet(`
-    <div class="row between"><h3 style="margin:0">${esc(c.name)}</h3><button class="btn small secondary" data-editcom>Edit</button></div>
-    <p><span class="badge ${s.cls}">${esc(s.status)}</span></p>
-    <div class="stats">
-      ${stat('Installments paid', `${s.paidCount} / ${esc(c.months)}`, `<div class="small muted">${s.left} left · ${money(c.installment)} each</div>`)}
-      ${stat('Payout', money(s.total), `<div class="small muted">Turn ${esc(c.payoutTurn)}${s.payoutMonth ? ' · ' + monthLabel(s.payoutMonth) : ''}</div>`)}
-      ${stat('Paid in', money(s.paid))}${stat('Received', money(s.received))}
-      ${stat(s.net >= 0 ? 'Your money in it (savings)' : 'Still to pay back', money(Math.abs(s.net)), '', 'big solo ' + (s.net < 0 ? 'neg' : ''))}
-    </div>
-    <div class="btn-row"><button class="btn" data-act="cpay">Pay installment</button><button class="btn secondary" data-act="cpayout">Payout received</button></div>
-    <h3 style="margin-top:16px">History</h3>
-    ${historyList(s.entries)}
-    <button class="btn secondary" data-close style="margin-top:10px">Close</button>`, el => {
+    ${sheetHead(esc(c.name), '<button type="button" class="link-btn" data-editcom>Edit</button>')}
+    ${leadFigure(owing ? 'Still to pay back' : 'Your money in it', `<span class="${owing ? 'bad' : ''}">${money(Math.abs(s.net))}</span>`, s.paidCount / c.months, `${s.paidCount} of ${esc(c.months)} installments paid`, `${money(c.installment)} a month`)}
+    ${factRow(s.received > 0 ? 'Payout received' : `Payout, turn ${esc(c.payoutTurn)}`, money(s.received > 0 ? s.received : s.total), s.received > 0 || !s.payoutMonth ? '' : esc(monthLabel(s.payoutMonth)))}
+    ${historyList(s.entries, nameOf)}
+    <div class="sheet-foot two"><button class="btn" data-act="cpay">Pay installment</button><button class="btn secondary" data-act="cpayout">Payout received</button></div>`, el => {
     el.scrollTop = scroll;
     openedDetail = () => committeeDetail(id, el.scrollTop);
     el.onclick = ev => {
@@ -1904,17 +1913,17 @@ function committeeDetail(id, scroll = 0) {
 
 function investmentForm(existing) {
   openSheet(`
-    <h3>${existing ? 'Edit investment' : 'New investment'}</h3>
     <form id="inv-form" autocomplete="off">
+      ${sheetHead(existing ? 'Edit investment' : 'New investment')}
       <div class="field"><label for="i-name">Name</label><input id="i-name" required maxlength="60" value="${esc(existing?.name)}" placeholder="e.g. Meezan mutual fund"></div>
       <div class="field"><label for="i-kind">Type</label><select id="i-kind">${INVESTMENT_KINDS.map(k => `<option ${existing?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-      <button class="btn" type="submit">${existing ? 'Save' : 'Add investment'}</button>
-      <div class="btn-row">${existing && !investmentSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delinv>Delete</button>' : ''}<button type="button" class="btn secondary" data-close>Cancel</button></div>
-      ${existing ? '' : '<p class="hint">Next, record the money you put in with "Invest" from the account it came from.</p>'}
+      ${existing ? '' : '<p class="hint">Next, you record the money you put in.</p>'}
+      ${existing && !investmentSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delinv>Delete investment</button>' : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add investment'}</button></div>
     </form>`, s => {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if ('close' in b.dataset) closeSheet();
+      if ('close' in b.dataset) askCloseSheet();
       else if ('delinv' in b.dataset && confirm(`Delete this investment? ${CAN_RESTORE}`)) {
         moveToTrash('investment', existing, { valuations: db.valuations.filter(v => v.investmentId === existing.id), recurring: db.recurring.filter(r => r.investmentId === existing.id) });
         db.recurring = db.recurring.filter(r => r.investmentId !== existing.id);
@@ -1939,28 +1948,22 @@ function investmentForm(existing) {
 function investmentDetail(id, scroll = 0) {
   const inv = db.investments.find(i => i.id === id); if (!inv) return;
   const s = investmentSummary(inv);
-  const valRows = s.vals.map(v => `<li><div class="small muted" style="width:56px">${esc(shortDate(v.date))}</div><div class="grow">Value updated</div><span class="amt">${money(v.value)}</span>
+  const valRows = s.vals.map(v => `<li><div class="grow"><div>Value updated</div><div class="small muted">${esc(shortDate(v.date))}</div></div><span class="amt">${money(v.value)}</span>
     <button class="btn small danger" data-delval="${esc(v.id)}" aria-label="Remove value">✕</button></li>`).reverse().join('');
   openSheet(`
-    <div class="row between"><h3 style="margin:0">${esc(inv.name)}</h3><span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span></div>
-    <p class="small muted">${esc(inv.kind)}</p>
-    <div class="stats">
-      ${stat('Put in', money(s.invested))}${stat('Worth now', money(s.current))}
-      ${stat('Gain / loss', `<span class="${s.gain > 0 ? 'good' : s.gain < 0 ? 'bad' : ''}">${s.gain >= 0 ? '+' : ''}${money(s.gain)}</span>`)}
-      ${stat('Return', `<span class="${s.ret > 0 ? 'good' : s.ret < 0 ? 'bad' : ''}">${s.invested ? pct(s.ret) : '–'}</span>`, s.lastChange !== null ? `<div class="small muted">${pct(s.lastChange)} since last update</div>` : '')}
-    </div>
-    <form id="val-form" style="margin-top:14px">
-      <div class="row" style="align-items:flex-end">
-        <div class="field grow" style="margin:0"><label for="v-amt">Current value</label><input id="v-amt" data-money inputmode="decimal" placeholder="Rs 0"></div>
-        <div class="field" style="margin:0;width:42%"><label for="v-date">As of</label><input type="date" id="v-date" value="${today()}"></div>
+    ${sheetHead(esc(inv.name), '<button type="button" class="link-btn" data-editinv>Edit</button>')}
+    ${leadFigure('Worth now', money(s.current), null, `Put in ${money(s.invested)} · ${esc(inv.kind)}`)}
+    ${factRow(s.gain < 0 ? 'Loss' : 'Gain', `<span class="${s.gain > 0 ? 'good' : s.gain < 0 ? 'bad' : ''}">${money(Math.abs(s.gain))}${s.status !== 'new' ? ` (${pct(s.ret)})` : ''}</span>`, `<span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span>${s.lastChange !== null ? ` ${pct(s.lastChange)} since last update` : ''}`)}
+    <form id="val-form">
+      <div class="row value-row">
+        <div class="field grow"><label for="v-amt">What is it worth now?</label><input id="v-amt" data-money inputmode="decimal" placeholder="Rs 0"></div>
+        <div class="field"><label for="v-date">As of</label><input type="date" id="v-date" value="${today()}"></div>
       </div>
-      <button class="btn" type="submit" style="margin-top:10px">Update value</button>
     </form>
-    <div class="btn-row"><button class="btn secondary" data-act="invest">Put in more</button><button class="btn secondary" data-act="divest">Cash out</button><button class="btn secondary" data-editinv>Edit</button></div>
-    <h3 style="margin-top:16px">History</h3>
-    ${historyList(s.entries)}
+    ${historyList(s.entries, e => (e.type === 'invest' ? 'Put in' : 'Cashed out'))}
     ${valRows ? `<ul class="list">${valRows}</ul>` : ''}
-    <button class="btn secondary" data-close style="margin-top:10px">Close</button>`, el => {
+    <button class="btn secondary" data-act="divest" style="margin-top:12px">Cash out</button>
+    <div class="sheet-foot two"><button class="btn" type="submit" form="val-form">Update value</button><button class="btn secondary" data-act="invest">Put in more</button></div>`, el => {
     el.scrollTop = scroll;
     openedDetail = () => investmentDetail(id, el.scrollTop);
     el.onclick = ev => {

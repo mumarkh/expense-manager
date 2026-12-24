@@ -125,30 +125,42 @@ function statementForm() {
   const c = statementMail;
   let script = '';
   openSheet(`
-    <h3>Monthly statement</h3>
     <form autocomplete="off" novalidate>
-      ${c ? '' : `<p class="small muted">A small script in your Google account sends the email. It is easiest to set up on a computer. You do this once.</p>
-      <ol class="steps">
-        <li>Copy the script.<div><button type="button" class="btn secondary small" data-copyscript>Copy script</button></div></li>
-        <li>Open <b>script.google.com</b>, choose <b>New project</b>, replace everything there with the script, and save.</li>
-        <li>Choose <b>Deploy</b>, then <b>New deployment</b>, and pick the type <b>Web app</b>. Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>.</li>
-        <li>Choose <b>Deploy</b> and allow access. Google warns that it hasn't verified the app, because the script is your own copy.</li>
-        <li>Copy the <b>Web app URL</b> and paste it below. Don't share it with anyone.</li>
-      </ol>`}
-      <div class="field"><label for="m-url">Web app URL</label><input id="m-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="400" value="${esc(c?.url)}" placeholder="Ends with /exec"></div>
-      <div class="field"><label for="m-email">Send the statement to</label><input id="m-email" type="email" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="200" value="${esc(c?.email)}" placeholder="Your email address"></div>
-      <p class="hint" id="m-hint" role="alert">Your statement figures are kept in your Google account until they are emailed.</p>
-      <button class="btn" type="submit">${c ? 'Save' : 'Connect'}</button>
-      <div class="btn-row">
+      ${sheetHead('Monthly statement')}
+      ${c ? '' : `<p class="small muted" data-step="1">A small script in your Google account sends the email. It is easiest to set up on a computer. You do this once.</p>
+      <div class="form-label" id="m-step" aria-live="polite"></div>
+      <div class="step" data-step="1">Copy the script.<button type="button" class="btn secondary" data-copyscript>Copy script</button></div>
+      <div class="step" data-step="2">Open <b>script.google.com</b>, choose <b>New project</b>, replace everything there with the script, and save.</div>
+      <div class="step" data-step="3">Choose <b>Deploy</b>, then <b>New deployment</b>, and pick the type <b>Web app</b>. Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>.</div>
+      <div class="step" data-step="4">Choose <b>Deploy</b> and allow access. Google warns that it hasn't verified the app, because the script is your own copy.</div>
+      <div class="step" data-step="5">Copy the <b>Web app URL</b> and paste it below. Don't share it with anyone.</div>`}
+      <div data-step="5">
+        <div class="field"><label for="m-url">Web app URL</label><input id="m-url" type="url" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="400" value="${esc(c?.url)}" placeholder="Ends with /exec"></div>
+        <div class="field"><label for="m-email">Send the statement to</label><input id="m-email" type="email" inputmode="email" autocapitalize="off" spellcheck="false" maxlength="200" value="${esc(c?.email)}" placeholder="Your email address"></div>
+        <p class="hint" id="m-hint" role="alert">Your statement figures are kept in your Google account until they are emailed.</p>
         ${c ? '<button type="button" class="btn danger" data-mailoff>Stop the emails</button>' : ''}
-        <button type="button" class="btn secondary" data-close>Cancel</button>
+      </div>
+      <div class="sheet-foot two">
+        ${c ? '' : '<button type="button" class="btn secondary" data-stepback>Back</button><button type="button" class="btn" data-stepnext>Next</button>'}
+        <button class="btn" type="submit" data-step="5">${c ? 'Save' : 'Connect'}</button>
       </div>
     </form>`, s => {
     if (!c) fetch('google/monthly-statement.gs').then(r => r.text()).then(t => { script = t; }).catch(() => {});
     const hint = m => { const h = s.querySelector('#m-hint'); if (h) { h.textContent = m; h.classList.add('bad'); } };
+    // First setup shows one step at a time; the last one holds the form.
+    let step = 1;
+    const showStep = () => {
+      s.querySelectorAll('[data-step]').forEach(x => (x.hidden = Number(x.dataset.step) !== step));
+      s.querySelector('#m-step').textContent = `Step ${step} of 5`;
+      s.querySelector('[data-stepback]').hidden = step === 1;
+      s.querySelector('[data-stepnext]').hidden = step === 5;
+    };
+    if (!c) showStep();
     s.onclick = async ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if ('close' in b.dataset) closeSheet();
+      if ('close' in b.dataset) askCloseSheet();
+      else if ('stepnext' in b.dataset) { step++; showStep(); }
+      else if ('stepback' in b.dataset) { step--; showStep(); }
       else if ('copyscript' in b.dataset) {
         try { if (!script) throw new Error('not loaded'); await navigator.clipboard.writeText(script); toast('Script copied'); }
         catch (e) { toast('Could not copy the script. Try again in a moment.'); }
