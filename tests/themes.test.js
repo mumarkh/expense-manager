@@ -48,6 +48,31 @@ test('"My own" takes two colours and remembers them while another theme is used'
   } finally { await context.close(); }
 });
 
+test('with a theme chosen, only its row in Settings opens the theme picker', async () => {
+  const { page, context, errors } = await openApp(withTheme({ id: 'ocean', pattern: 'waves' }));
+  try {
+    for (const tab of ['home', 'history', 'reports', 'invest', 'settings']) {
+      await page.click(`.tabs button[data-tab="${tab}"]`);
+      // Tap everything that has no action of its own: headings, plain text, card edges, the page itself.
+      const opened = await page.evaluate(() => {
+        const names = Object.keys(VIEW_ACTIONS).concat('reveal', 'banks').map(k => `[data-${k}]`).join(',');
+        const view = document.querySelector('#view');
+        for (const el of [view, ...view.querySelectorAll('*')]) {
+          const own = el.closest(names);
+          if ((own && view.contains(own)) || el.matches('input')) continue;
+          el.click();
+          if (!document.querySelector('#sheet').hidden) return el.outerHTML.slice(0, 80);
+        }
+        return null;
+      });
+      assert.equal(opened, null, `${tab}: a plain tap opened a sheet`);
+    }
+    await page.click('#view [data-theme]');
+    assert.equal(await page.textContent('#sheet h3'), 'App theme');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('a backup without a theme keeps the current one; unknown theme values are dropped', async () => {
   const { page, context, errors } = await openApp(withTheme({ id: 'violet', pattern: 'dots' }));
   try {

@@ -297,7 +297,7 @@ function themeShades({ from, to }) {
 function applyTheme() {
   const t = currentTheme(), root = document.documentElement, colors = themeColors(t);
   root.removeAttribute('style');
-  root.toggleAttribute('data-theme', t.id !== 'classic');
+  root.toggleAttribute('data-themed', t.id !== 'classic'); // not data-theme: that marks the button that opens the picker
   if (t.id !== 'classic') {
     root.style.setProperty('--from', colors.from);
     root.style.setProperty('--to', colors.to);
@@ -1912,7 +1912,7 @@ $('#view').addEventListener('click', ev => {
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
   const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-wipe]');
-  if (!el) return;
+  if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
 $('#view').addEventListener('change', ev => {
