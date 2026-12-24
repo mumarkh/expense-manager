@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class); // in-app updates, see AppUpdaterPlugin
+        registerPlugin(BackupFilePlugin.class); // Save backup, see BackupFilePlugin
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

@@ -152,6 +152,7 @@ test('nothing is deleted when there is no room for a copy, unless a backup file 
   await wipe(page);
   assert.match(await page.textContent('#d-problem'), /Nothing was deleted/);
   assert.equal(await page.evaluate(() => db.entries.length), 1);
+  await page.evaluate(() => { delete window.showSaveFilePicker; }); // download, as phones do
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-savefile]')]);
   assert.match(download.suggestedFilename(), /expense-backup/);
   await page.waitForFunction(() => /✓/.test(document.querySelector('[data-savefile]').textContent));

@@ -86,13 +86,14 @@ let n = 0;
 const entry = (type, amount, date, more = {}) => ({ id: 'e' + (++n), type, amount, date, note: '', createdAt: `2026-01-01T00:00:${String(n % 60).padStart(2, '0')}Z`, ...more });
 
 /** Writes a JSON (or raw text) backup to a temp file and restores it through the Settings screen. */
-async function importFile(page, content) {
+async function importFile(page, content, { confirm = true } = {}) {
   const os = require('node:os');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'em-')), 'backup.json');
   fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
   await page.click('.tabs button[data-tab="settings"]');
   await page.setInputFiles('#import-file', file);
   await page.waitForTimeout(150);
+  if (confirm && await page.isVisible('#sheet [data-dorestore]')) await page.click('#sheet [data-dorestore]');
 }
 
 module.exports = { setup, teardown, openApp, openNewEntry, baseData, entry, importFile, STORE_KEY };

@@ -2,7 +2,7 @@
 
 A small personal app to track expenses, savings and investments in PKR. It is an installable, offline-capable web app (PWA): open the link on your phone and choose **Add to Home screen** / **Install app**.
 
-**Your data stays on your device.** The one exception is the optional monthly statement, which goes to a script in your own Google account. Use *Settings → Save backup* to keep a backup file (e.g. in Google Drive).
+**Your data stays on your device.** The one exception is the optional monthly statement, which goes to a script in your own Google account. Use *Settings → Save backup* to keep a file on the device and *Share backup* to send a copy elsewhere (e.g. to Google Drive).
 
 ## Features
 - Several bank accounts plus cash, each with its real starting balance
@@ -14,7 +14,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Investments with manually updated values, marked Growing / Stagnant / Losing
 - Monthly account statement by email (optional, see below)
 - App themes: gradient colours (eight ready-made, or your own pair) with an optional pattern, in light and dark
-- JSON backup and restore
+- JSON backup: save to the device, share a copy, restore after seeing what is in the file, and a reminder after 30 days without a backup (`backup.js`)
 - *Recently deleted* in Settings: deleted items can be restored for 30 days. *Delete all data* asks you to type DELETE and keeps a full copy there first
 
 ## Tech
@@ -27,8 +27,8 @@ The `android/` folder is a [Capacitor](https://capacitorjs.com) project that bun
 - **Build:** the *Android APK* workflow builds it on every push to `main` and publishes it to the `android-latest` release. Pull requests get the APK as a run artifact.
 - **Signing:** the repository secret `ANDROID_SIGNING` holds `<password>:<base64 keystore>`. Every release must use the same key, or Android refuses to update the installed app. Keep a copy of the keystore somewhere safe.
 - **Local build:** Node 24, JDK 21 and the Android SDK, then `npm install && npm run android:sync && cd android && ./gradlew assembleRelease`.
-- Data does not move between the browser version and the app by itself: use *Save backup* in one and *Restore backup* in the other. In the app, *Save backup* opens Android's share sheet (Google Drive, Files and so on).
-- Android-only behaviour lives in `app.js` behind the `NATIVE` flag: backup export through the share sheet, the back button, and no service worker.
+- Data does not move between the browser version and the app by itself: use *Save backup* in one and *Restore backup* in the other. In the app, *Save backup* asks Android where to put the file (`BackupFilePlugin.java`) and *Share backup* opens the share sheet.
+- Android-only behaviour lives behind the `NATIVE` flag: the back button, and no service worker.
 
 ## Monthly statement
 On the 1st of each month (between 8 and 9 am) an account statement for the month before is emailed as a message with a PDF attached. The app builds both (`statement.js`, `statement-pdf.js`). A script in your own Google account, [`google/monthly-statement.gs`](google/monthly-statement.gs), keeps the latest copy and sends it. Set it up in *Settings → Monthly statement*, which lists the steps.
