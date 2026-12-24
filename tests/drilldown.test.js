@@ -103,7 +103,7 @@ test('phone back closes the entry first, then the list, and stays in the app', a
   } finally { await context.close(); }
 });
 
-test('"See all" on Home jumps to this month in Reports', async () => {
+test('"Full report" on Home jumps to this month in Reports', async () => {
   const { page, context, errors } = await openApp(data());
   try {
     await page.click('#view [data-seeall]');

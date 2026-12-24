@@ -857,7 +857,7 @@ function spendingCompareCard(kind, c) {
 
 /* ---------------- Views ---------------- */
 
-// Balances start hidden on every launch; one eye (top bar, or next to the total) shows or hides them all.
+// Balances start hidden on every launch; one eye (top bar, and next to the Savings total) shows or hides them all.
 const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date(),
   showAmounts: false, hasSecrets: false, banksOpen: false,
   settingsPage: null }; // a key of SETTINGS_PAGES, or null for the list
@@ -922,41 +922,46 @@ function savingsBreakdown(f) {
   </ul>`;
 }
 
+/** This month on Home: what was spent, how much of the income that is, and the biggest areas. Each figure appears once. */
+function monthCard(r, f, cats) {
+  const over = f.saved < 0 && available(r, f).over;
+  const right = over ? '<b class="bad">Spent more than you had</b>'
+    : f.saved < 0 ? `<b>${money(-f.saved)} from earlier money</b>`
+    : `<b class="saved">Saved ${money(f.saved)}</b>`;
+  const used = f.income > 0 ? Math.min(100, (f.spent / f.income) * 100) : 0;
+  return `<div class="card" id="month-card">
+        <div class="card-top"><h2>${esc(r.label)}</h2><button class="link-btn" data-seeall>Full report ›</button></div>
+        <div class="small muted">Spent so far</div>
+        <div class="big-figure">${money(f.spent)}</div>
+        ${f.income > 0 ? `<div class="split" aria-hidden="true">${used > 0 ? `<div class="spent" style="flex:${used}"></div>` : ''}${used < 100 ? `<div style="flex:${100 - used}"></div>` : ''}</div>` : ''}
+        <div class="split-text small"><span class="muted">${f.income > 0 ? `of ${money(f.income)} income` : 'No income recorded yet'}</span>${f.income > 0 || f.saved < 0 ? right : ''}</div>
+        ${cats.length ? `<div class="form-label area-label">Biggest areas</div><ul class="list">${cats.slice(0, 3).map(c => areaRow(c, f.spent, 'data-period="home"')).join('')}</ul>`
+          : '<div class="empty">No expenses yet this month.<br>Tap <b>+</b> to add one.</div>'}
+      </div>`;
+}
+/** One category with its amount and its share of `total`; tapping it lists the expenses. */
+const areaRow = ({ id, cat, amount }, total, attrs = '') => `
+          <li class="tap" data-spend="cat:${esc(id)}" ${attrs}><div class="emoji">${esc(cat.emoji)}</div>
+            <div class="grow"><div class="row between"><span class="area-name">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
+            <div class="row"><div class="bar grow"><div style="width:${(amount / total) * 100}%;background:${esc(cat.color)}"></div></div><span class="small muted area-share">${Math.round((amount / total) * 100)}%</span></div></div><span class="muted">›</span></li>`;
+
 const VIEWS = {
   home() {
     const r = periodRange('month', new Date());
     const month = db.entries.filter(e => inRange(e, r));
     const f = flows(month);
-    const av = available(r, f);
-    const cats = byCategory(month).slice(0, 3);
-    const recent = sortNewest(db.entries).slice(0, 6);
+    const recent = sortNewest(db.entries).slice(0, 4);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
     return `${updateCard()}${backupReminder()}${dueCard()}
       <div class="card money-card">
         <div class="money-label">Your money</div>
-        <div class="money-total">${secret(totalInAccounts())}${eyeButton('data-reveal')}</div>
+        <div class="money-total">${secret(totalInAccounts())}</div>
         <ul class="list money-list">${moneyRows(accs)}</ul>
       </div>
+      ${monthCard(r, f, byCategory(month))}
       <div class="card">
-        <h2>${esc(r.label)}</h2>
-        <div class="stats">
-          ${stat('Income', money(f.income))}
-          ${stat('Spent', money(f.spent))}
-          ${savedStat('Saved (income − spent)', f, av)}
-        </div>
-        ${availableList(av, f, 'Money at start of month')}
-      </div>
-      <div class="card">
-        <div class="row between"><h2>Top spending this month</h2>${cats.length ? '<button class="btn small secondary" data-seeall>See all</button>' : ''}</div>
-        ${cats.length ? `<ul class="list">${cats.map(({ id, cat, amount }) => `
-          <li class="tap" data-spend="cat:${esc(id)}" data-period="home"><div class="emoji">${esc(cat.emoji)}</div>
-            <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
-            <div class="bar"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div></div><span class="muted">›</span></li>`).join('')}</ul>`
-          : `<div class="empty">No expenses yet this month.<br>Tap <b>+</b> to add one.</div>`}
-      </div>
-      <div class="card">
-        <div class="row between"><h2>Recent</h2>${recent.length ? '<button class="btn small secondary" data-go="history">See all</button>' : ''}</div>
-        ${recent.length ? `<ul class="list">${recent.map(e => entryRow(e)).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
+        <div class="card-top"><h2>Recent</h2>${recent.length ? '<button class="link-btn" data-go="history">See all ›</button>' : ''}</div>
+        ${recent.length ? `<ul class="list recent">${recent.map(e => entryRow(e)).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
       </div>`;
   },
 
@@ -2231,7 +2236,7 @@ const VIEW_ACTIONS = {
     const i = v.indexOf(':'), home = el.dataset.period === 'home';
     spendDetail({ by: v.slice(0, i), key: v.slice(i + 1), kind: home ? 'month' : ui.reportKind, anchor: home ? new Date() : new Date(ui.reportAnchor) });
   },
-  seeall: () => { ui.reportBar = null; ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); $('#where-money')?.scrollIntoView(); },
+  seeall: () => { ui.reportBar = null; ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); window.scrollTo(0, 0); },
   go: v => showTab(v),
   accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
   histacc: v => { ui.historyAcc = v; render(); },
