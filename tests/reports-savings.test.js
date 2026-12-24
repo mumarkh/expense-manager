@@ -2,7 +2,7 @@
 // Reports in three tabs, and the Savings screen: what you own first, with this month's saving one tap away.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, baseData, entry, teardown } = require('./helpers');
+const { checkScreen, openApp, baseData, entry, teardown } = require('./helpers');
 
 after(teardown);
 
@@ -23,10 +23,10 @@ test('Spending opens first: the total, the change, every area, and how it was pa
   ] }), 'reports');
   assert.match(await text(), /Spent so far Rs 4,000 ▲ Rs 3,000 more than by 10 Apr/);
   assert.match(await text(), /Rs 3,000 75%[\s\S]*Rs 1,000 25%/);
-  assert.match(await text(), /How you paid POS \/ card 75%, Cash 25%[\s\S]*Paid from HBL 75%, CASH 25%/i);
-  await page.click('[data-repopen="acc"]');
+  assert.match(await text(), /How you paid HBL 75%, CASH 25%/);
+  await page.click('[data-repopen="paid"]');
   assert.equal(await page.locator('[data-spend^="acc:"]').count(), 2);
-  await page.click('[data-repopen="acc"]');
+  await page.click('[data-repopen="paid"]');
   assert.equal(await page.locator('[data-spend^="acc:"]').count(), 0, 'a second tap folds it again');
   assert.equal(await page.isDisabled('[data-rep="1"]'), true, 'nothing after this month');
   await page.click('[data-rep="-1"]');
@@ -97,11 +97,30 @@ test('Reports and Savings fit a small phone with long names and large amounts', 
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => toggleAmounts(true));
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
-  await page.click('[data-repopen="acc"]');
+  await page.click('[data-repopen="paid"]');
   assert.ok(await fits(), 'spending');
   for (const v of ['compared', 'savings']) { await page.click(`[data-repview="${v}"]`); assert.ok(await fits(), v); }
   await page.click('.tabs button[data-tab="invest"]');
   assert.ok(await fits(), 'Savings');
+  await context.close();
+  assert.deepEqual(errors, []);
+});
+
+test('How you paid: one list of accounts, with the split by method and no figure twice', async () => {
+  const d = baseData({ entries: [buy(3000, '2026-05-02'), buy(2000, '2026-05-03', 'home', { action: 'sendpay', method: 'transfer' }),
+    buy(500, '2026-05-03', 'home', { accountId: 'mee' }), buy(1000, '2026-05-04', 'home', { action: 'cashspend', method: 'cash', accountId: 'cash' })] });
+  d.accounts.push({ id: 'mee', name: 'Meezan', kind: 'bank', emoji: '🏦', opening: 0 });
+  const { page, context, errors, text } = await open(d, 'reports');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.click('[data-repopen="paid"]');
+  assert.doesNotMatch(await text(), /Paid from/);
+  const rows = (await page.$$eval('.bank-sub li', els => els.map(e => e.innerText))).map(x => flat(x).replace(/ ?›$/, ''));
+  assert.deepEqual(rows, ['🏦 HBL POS / card Rs 3,000 · Bank transfer Rs 2,000 Rs 5,000', '💵 CASH Rs 1,000', '🏦 Meezan POS / card Rs 500', 'POS / card All accounts together Rs 3,500']);
+  await checkScreen(page, '#view');
+  await page.click('[data-spend="method:pos"]');
+  assert.match(await text('#sheet'), /Rs 3,500/);
+  const pdf = await page.evaluate(() => reportLayout('2026-05').sections.find(x => x.title === 'How you paid').rows.map(r => r.cells.map(c => c.text ?? c).join(' ')));
+  assert.deepEqual(pdf, ['HBL 77% 5,000', 'HBL, POS / card 46% 3,000', 'HBL, Bank transfer 31% 2,000', 'CASH 15% 1,000', 'Meezan 8% 500', 'POS / card, all accounts 54% 3,500']);
   await context.close();
   assert.deepEqual(errors, []);
 });

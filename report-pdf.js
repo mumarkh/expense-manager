@@ -15,18 +15,20 @@ function reportLayout(ym) {
   const share = n => (n / f.spent < .005 ? 'under 1%' : `${Math.round(n / f.spent * 100)}%`);
   const expenses = s.all.items.filter(e => e.type === 'expense');
 
-  const shares = (title, keyOf, nameOf) => {
-    const totals = new Map();
-    for (const e of expenses) totals.set(keyOf(e), (totals.get(keyOf(e)) || 0) + e.amount);
-    return { title, cols: [{ label: '', w: .6 }, { label: 'Share', w: .16, right: true }, { label: 'Spent', w: .24, right: true }],
-      rows: [...totals].sort((a, b) => b[1] - a[1]).map(([key, n]) => ({ cells: [nameOf(key), share(n), amt(n)] })) };
+  // Each account, then its payment methods if it has several, then the methods used with more than one account.
+  const howPaid = () => {
+    const paid = paidWith(expenses), muted = text => ({ text, color: 'muted' });
+    const part = (name, n) => ({ cells: [muted(name), muted(share(n)), muted(amt(n))] });
+    return { title: 'How you paid', cols: [{ label: '', w: .6 }, { label: 'Share', w: .16, right: true }, { label: 'Spent', w: .24, right: true }],
+      rows: [...paid.accounts.flatMap(({ id, amount, methods }) => [{ cells: [accById(id).name, share(amount), amt(amount)] },
+        ...(methods.length > 1 ? methods.map(([m, n]) => part(`${accById(id).name}, ${methodName(m)}`, n)) : [])]),
+      ...paid.shared.map(([m, n]) => part(`${methodName(m)}, all accounts`, n))] };
   };
 
   // The statement's sections: accounts, spending blocks (if any), saved and spent, investments (if any), then one list per account.
   const [accounts, ...rest] = l.sections;
   const lists = rest.splice(rest.length - s.accounts.length);
-  const spending = rest[0].blocks ? [rest.shift(), ...reportComparison(s.r, amt),
-    shares('How you paid', e => e.method || 'other', m => METHOD_LABEL[m] || m), shares('Paid from', e => e.accountId, id => accById(id).name)] : [];
+  const spending = rest[0].blocks ? [rest.shift(), ...reportComparison(s.r, amt), howPaid()] : [];
 
   return { ...l, title: `Monthly report, ${reportMonth(ym)}`, heading: 'Monthly report', sections: [...spending, accounts, ...rest, ...lists],
     summary: [{ label: 'Income', value: amt(f.income), color: 'good' }, { label: 'Spent', value: amt(f.spent) },
