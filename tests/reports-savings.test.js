@@ -1,0 +1,107 @@
+'use strict';
+// Reports in three tabs, and the Savings screen: what you own first, with this month's saving one tap away.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { openApp, baseData, entry, teardown } = require('./helpers');
+
+after(teardown);
+
+const beforeLoad = page => page.clock.setFixedTime(new Date('2026-05-10T12:00:00'));
+const buy = (amount, date, categoryId = 'home', more = {}) => entry('expense', amount, date, { action: 'pos', method: 'pos', accountId: 'hbl', categoryId, ...more });
+const pay = (amount, date) => entry('income', amount, date, { action: 'salary', source: 'salary', accountId: 'hbl' });
+const flat = s => s.replace(/\s+/g, ' ');
+const open = async (data, tab) => {
+  const app = await openApp({ ...data, settings: { ...data.settings, openingDate: '2024-01-01' } }, { beforeLoad });
+  await app.page.click(`.tabs button[data-tab="${tab}"]`);
+  app.text = async (sel = '#view') => flat(await app.page.innerText(sel));
+  return app;
+};
+
+test('Spending opens first: the total, the change, every area, and how it was paid', async () => {
+  const { page, context, errors, text } = await open(baseData({ entries: [
+    buy(1000, '2026-04-05'), buy(3000, '2026-05-02'), buy(1000, '2026-05-03', 'groceries', { action: 'spend', method: 'cash', accountId: 'cash' }),
+  ] }), 'reports');
+  assert.match(await text(), /Spent so far Rs 4,000 ▲ Rs 3,000 more than by 10 Apr/);
+  assert.match(await text(), /Rs 3,000 75%[\s\S]*Rs 1,000 25%/);
+  assert.match(await text(), /How you paid POS \/ card 75%, Cash 25%[\s\S]*Paid from HBL 75%, CASH 25%/i);
+  await page.click('[data-repopen="acc"]');
+  assert.equal(await page.locator('[data-spend^="acc:"]').count(), 2);
+  await page.click('[data-repopen="acc"]');
+  assert.equal(await page.locator('[data-spend^="acc:"]').count(), 0, 'a second tap folds it again');
+  assert.equal(await page.isDisabled('[data-rep="1"]'), true, 'nothing after this month');
+  await page.click('[data-rep="-1"]');
+  assert.match(await text(), /Spent Rs 1,000/);
+  await context.close();
+  assert.deepEqual(errors, []);
+});
+
+test('the Savings tab adds up, and keeps balances hidden until the eye is tapped', async () => {
+  const { page, context, errors, text } = await open(baseData({ entries: [
+    pay(100000, '2026-05-01'), buy(40000, '2026-05-02'),
+    entry('invest', 10000, '2026-05-03', { action: 'invest', accountId: 'hbl', investmentId: 'i1' }),
+  ], investments: [{ id: 'i1', name: 'Gold', kind: 'Gold' }] }), 'reports');
+  await page.click('[data-repview="savings"]');
+  assert.match(await text(), /Saved so far Rs 60,000 Spent 40% of income Saved 60%/);
+  assert.match(await text(), /Kept in your accounts Rs 50,000 Into investments Rs 10,000/);
+  assert.doesNotMatch(await text(), /Rs 105,000|Rs 165,000/, 'balances stay hidden');
+  await page.click('#eye-all');
+  assert.match(await text(), /Money at start of month Rs 105,000 \+ Income Rs 100,000 − Spent Rs 40,000 Left after spending Rs 165,000/);
+
+  await page.click('[data-kind="year"]');
+  assert.match(await text(), /Your money this year/, 'changing the period keeps the tab');
+  await context.close();
+  assert.deepEqual(errors, []);
+});
+
+test('Savings tab: nothing recorded, and spending above the income', async () => {
+  let app = await open(baseData(), 'reports');
+  assert.match(await app.text(), /No expenses in this period/);
+  await app.page.click('[data-repview="savings"]');
+  assert.match(await app.text(), /Saved so far Rs 0 No income in this period/);
+  await app.context.close();
+
+  app = await open(baseData({ entries: [pay(1000, '2026-05-01'), buy(3000, '2026-05-02')] }), 'reports');
+  await app.page.click('[data-repview="savings"]');
+  assert.match(await app.text(), /Used from earlier money Rs 2,000/);
+  assert.match(await app.text(), /Spent 300% of income/);
+  assert.equal(await app.page.$eval('.split', e => e.children.length), 1, 'the bar is full, not longer');
+  await app.context.close();
+  assert.deepEqual(app.errors, []);
+});
+
+test('Savings screen: parts add up to what you own, also when a committee is still to be paid back', async () => {
+  const { page, context, errors, text } = await open(baseData({ entries: [
+    pay(50000, '2026-05-01'),
+    entry('committee_receive', 12000, '2026-05-01', { action: 'cpayout', accountId: 'hbl', committeeId: 'c1' }),
+    entry('committee_pay', 1000, '2026-05-01', { action: 'cpay', accountId: 'hbl', committeeId: 'c1' }),
+    entry('lend', 5000, '2026-05-02', { action: 'lend', accountId: 'hbl', personId: 'p1' }),
+  ], people: [{ id: 'p1', name: 'Ali' }], committees: [{ id: 'c1', name: 'Office', installment: 1000, months: 12, payoutTurn: 1, startMonth: '2026-05' }] }), 'invest');
+  assert.doesNotMatch(await text('.money-card'), /\d,\d/, 'hidden at first');
+  assert.equal(await page.$eval('.split', e => e.children.length), 0, 'nor do the shares show');
+  await page.click('#eye-all');
+  // 105,000 + 50,000 + 12,000 − 1,000 − 5,000 = 161,000 in accounts; −11,000 owed; 5,000 lent.
+  assert.match(await text('.money-card'), /Rs 155,000 Accounts Rs 161,000 Investments Rs 0 Committees, still to pay -Rs 11,000 Lent out Rs 5,000/);
+  assert.match(await text(), /Office 1 of 12 paid · payout received, you still owe/);
+  assert.match(await text(), /Ali Returned Rs 0 of Rs 5,000/);
+  await page.click('[data-savedmonth]');
+  assert.deepEqual(await page.evaluate(() => [ui.tab, ui.reportView, ui.reportKind]), ['reports', 'savings', 'month']);
+  await context.close();
+  assert.deepEqual(errors, []);
+});
+
+test('Reports and Savings fit a small phone with long names and large amounts', async () => {
+  const long = 'Averyveryverylongnamewithoutanyspacesinit';
+  const d = baseData({ entries: [pay(999999999999, '2026-05-01'), buy(888888888888, '2026-05-02'), entry('lend', 1000000, '2026-05-02', { action: 'lend', accountId: 'hbl', personId: 'p1' })], people: [{ id: 'p1', name: long }] });
+  d.accounts[0].name = long.slice(0, 30);
+  const { page, context, errors } = await open(d, 'reports');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => toggleAmounts(true));
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  await page.click('[data-repopen="acc"]');
+  assert.ok(await fits(), 'spending');
+  for (const v of ['compared', 'savings']) { await page.click(`[data-repview="${v}"]`); assert.ok(await fits(), v); }
+  await page.click('.tabs button[data-tab="invest"]');
+  assert.ok(await fits(), 'Savings');
+  await context.close();
+  assert.deepEqual(errors, []);
+});

@@ -218,6 +218,8 @@ function shiftAnchor(kind, anchor, step) {
   else d.setFullYear(d.getFullYear() + step);
   return d;
 }
+/** Whether there is a period to go forward to: up to now, or later when something is already recorded there. */
+const hasLater = r => { const next = isoDate(r.end); return next <= today() || db.entries.some(e => e.date >= next); };
 const inRange = (e, r) => e.date >= isoDate(r.start) && e.date < isoDate(r.end);
 
 /* ---------------- Storage & migration ---------------- */
@@ -535,16 +537,19 @@ function available(r, f) {
   return { start, left, over: left < 0 };
 }
 
-/** The Saved stat: red only when spending was more than the money available, not just more than this period's income. */
-function savedStat(label, f, a, extra = '') {
-  if (f.saved < 0 && !a.over) {
-    // Spending came out of money you already had: not a loss, so no minus sign or red.
-    return stat('Used from earlier money', money(-f.saved), extra || '<div class="small muted">Spent more than this period\'s income, covered by money you already had</div>', 'big');
-  }
-  let note = extra;
-  if (!note && a.over) note = '<div class="small bad">Spent more than you had</div>';
-  else if (!note && f.income) note = `<div class="small muted">${Math.round((f.saved / f.income) * 100)}% of income</div>`;
-  return stat(label, money(f.saved), note, 'big ' + (a.over ? 'neg' : ''));
+/** The saved amount: red only when spending was more than the money available, not just more than this period's income. */
+function savedStat(label, f, a) {
+  const figure = (name, v, note, cls = '') => `<div class="small muted">${name}</div><div class="big-figure ${cls}">${money(v)}</div>${note ? `<div class="small muted">${note}</div>` : ''}`;
+  if (a.over) return figure(label, f.saved, '<span class="bad">Spent more than you had</span>', 'neg');
+  // Spending came out of money you already had: not a loss, so no minus sign or red.
+  if (f.saved < 0) return figure('Used from earlier money', -f.saved, 'Spent more than the income, covered by money you already had');
+  return figure(label, f.saved, f.writeoff ? `After ${money(f.writeoff)} of loans written off` : '');
+}
+/** A bar of the income: the part spent, then the part saved. Empty without income. */
+function incomeBar(f) {
+  if (!(f.income > 0)) return '';
+  const used = Math.min(100, Math.max(0, (f.spent / f.income) * 100));
+  return `<div class="split" aria-hidden="true">${used > 0 ? `<div class="spent" style="flex:${used}"></div>` : ''}${used < 100 ? `<div style="flex:${100 - used}"></div>` : ''}</div>`;
 }
 
 /** Start of period + income − spent = left. */
@@ -848,12 +853,12 @@ function spendingCompareCard(kind, c) {
 
 /* ---------------- Views ---------------- */
 
-// Balances start hidden on every launch; one eye (top bar, and next to the Savings total) shows or hides them all.
-const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date(),
+// Balances start hidden on every launch; one eye in the top bar shows or hides them all.
+const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, reportView: 'spending', reportOpen: null, historyAnchor: new Date(), historyAcc: 'all',
   showAmounts: false, hasSecrets: false, banksOpen: false,
   settingsPage: null }; // a key of SETTINGS_PAGES, or null for the list
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
-const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'Lending, committees and investments', settings: 'Your money, data and app' };
+const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'What you own today', settings: 'Your money, data and app' };
 // Icons are CSS masks (see .ic in styles.css), so views hold no <svg> elements.
 const ICON = { eye: '<i class="ic ic-eye"></i>', eyeOff: '<i class="ic ic-eye-off"></i>', close: '<i class="ic ic-close"></i>', chevron: '<i class="ic ic-chev"></i>' };
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -865,7 +870,6 @@ function secret(v, { neg = v < 0 } = {}) {
 }
 /** The same, for an amount inside a line of small text. */
 const secretText = v => { ui.hasSecrets = true; return ui.showAmounts ? money(v) : 'Rs ••••'; };
-const eyeButton = (attrs = '', cls = 'eye') => `<button type="button" class="${cls}" ${attrs} aria-pressed="${ui.showAmounts}" aria-label="${ui.showAmounts ? 'Hide' : 'Show'} amounts">${ui.showAmounts ? ICON.eyeOff : ICON.eye}</button>`;
 function toggleAmounts(show = !ui.showAmounts) { ui.showAmounts = show; render(); }
 
 function renderTopbar() {
@@ -919,12 +923,11 @@ function monthCard(r, f, cats) {
   const right = over ? '<b class="bad">Spent more than you had</b>'
     : f.saved < 0 ? `<b>${money(-f.saved)} from earlier money</b>`
     : `<b class="saved">Saved ${money(f.saved)}</b>`;
-  const used = f.income > 0 ? Math.min(100, (f.spent / f.income) * 100) : 0;
   return `<div class="card" id="month-card">
         <div class="card-top"><h2>${esc(r.label)}</h2><button class="link-btn" data-seeall>Full report ›</button></div>
         <div class="small muted">Spent so far</div>
         <div class="big-figure">${money(f.spent)}</div>
-        ${f.income > 0 ? `<div class="split" aria-hidden="true">${used > 0 ? `<div class="spent" style="flex:${used}"></div>` : ''}${used < 100 ? `<div style="flex:${100 - used}"></div>` : ''}</div>` : ''}
+        ${incomeBar(f)}
         <div class="split-text small"><span class="muted">${f.income > 0 ? `of ${money(f.income)} income` : 'No income recorded yet'}</span>${f.income > 0 || f.saved < 0 ? right : ''}</div>
         ${cats.length ? `<div class="form-label area-label">Biggest areas</div><ul class="list">${cats.slice(0, 3).map(c => areaRow(c, f.spent, 'data-period="home"')).join('')}</ul>`
           : '<div class="empty">No expenses yet this month.<br>Tap <b>+</b> to add one.</div>'}
@@ -935,6 +938,53 @@ const areaRow = ({ id, cat, amount }, total, attrs = '') => `
           <li class="tap" data-spend="cat:${esc(id)}" ${attrs}><div class="emoji">${esc(cat.emoji)}</div>
             <div class="grow"><div class="row between"><span class="area-name">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
             <div class="row"><div class="bar grow"><div style="width:${(amount / total) * 100}%;background:${esc(cat.color)}"></div></div><span class="small muted area-share">${Math.round((amount / total) * 100)}%</span></div></div><span class="muted">›</span></li>`;
+
+/* The three tabs of Reports. */
+const REPORT_TABS = { spending: 'Spending', compared: 'Compared', savings: 'Savings' };
+
+/** Every area with its share, then how it was paid and from which account; those two open in place. */
+function spendingReport(items, c) {
+  const expenses = items.filter(e => e.type === 'expense'), total = sum(expenses), cats = byCategory(items);
+  if (!cats.length) return '<div class="card" id="where-money"><div class="empty">No expenses in this period.</div></div>';
+  const than = c.current ? `by ${shortDate(isoDate(addDays(c.prevUpTo.end, -1)))}` : `in ${c.prevName}`;
+  const change = !c.fair ? '' : Math.round(c.diff) ? `${c.diff > 0 ? '▲' : '▼'} ${diffText(c.diff)} than ${than}` : `The same as ${than}`;
+  const shares = keyFn => {
+    const m = new Map();
+    for (const e of expenses) m.set(keyFn(e), (m.get(keyFn(e)) || 0) + e.amount);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  };
+  const share = v => `${Math.round((v / total) * 100)}%`;
+  /** One row with the shares in words; tapping it lists the amounts, and each of those opens its expenses. */
+  const fold = (id, emoji, title, rows, name, icon) => {
+    const open = ui.reportOpen === id;
+    return `<li class="tap ${open ? 'open' : ''} fold" data-repopen="${id}" aria-expanded="${open}"><div class="emoji">${emoji}</div>
+        <div class="grow"><div>${title}</div><div class="small muted">${rows.map(([key, v]) => `${esc(name(key))} ${share(v)}`).join(', ')}</div></div><span class="chev muted">${ICON.chevron}</span></li>
+      ${open ? `<li class="bank-sub"><ul class="list">${rows.map(([key, v]) => `<li class="tap" data-spend="${id}:${esc(key)}"><div class="grow">${icon ? esc(icon(key)) + ' ' : ''}${esc(name(key))}</div><span class="amt">${money(v)}</span><span class="muted">›</span></li>`).join('')}</ul></li>` : ''}`;
+  };
+  return `<div class="card" id="where-money">
+        <div class="small muted">${c.current ? 'Spent so far' : 'Spent'}</div>
+        <div class="big-figure">${money(total)}</div>
+        ${change ? `<div class="small ${diffCls(c.diff)}">${esc(change)}</div>` : ''}
+        <ul class="list areas">${cats.map(x => areaRow(x, total)).join('')}</ul>
+      </div>
+      <div class="card section"><ul class="list">
+        ${fold('method', '💳', 'How you paid', shares(e => e.method || 'other'), m => METHOD_LABEL[m] || m)}
+        ${fold('acc', '🏦', 'Paid from', shares(e => String(e.accountId ?? '')), id => accById(id).name, id => accById(id).emoji)}
+      </ul></div>`;
+}
+
+/** What was saved, where it went, and how it changed the money in your accounts. */
+function savingsReport(kind, r, f, current) {
+  const spentShare = Math.round((f.spent / f.income) * 100);
+  return `<div class="card">
+        ${savedStat(current ? 'Saved so far' : 'Saved', f, available(r, f))}
+        ${incomeBar(f)}
+        ${f.income > 0 ? `<div class="split-text small"><span class="muted">Spent ${spentShare}% of income</span>${f.saved > 0 ? `<b class="saved">Saved ${Math.round((f.saved / f.income) * 100)}%</b>` : ''}</div>`
+          : '<div class="split-text small muted">No income in this period.</div>'}
+      </div>
+      ${f.saved || f.committees || f.lending || f.invested ? `<div class="card"><h2>Where the savings went</h2>${savingsBreakdown(f)}</div>` : ''}
+      <div class="card"><h2>Your money this ${kind}</h2>${availableList(available(r, f), f, `Money at start of ${kind}`)}</div>`;
+}
 
 const VIEWS = {
   home() {
@@ -964,8 +1014,6 @@ const VIEWS = {
     const groups = new Map();
     for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
     const box = (label, value) => `<div><div class="label">${label}</div>${value}</div>`;
-    // Later months open only when something is already recorded there.
-    const next = isoDate(r.end), hasLater = next <= today() || db.entries.some(e => e.date >= next);
     const day = ([date, list]) => {
       const { in: got, out } = st.days.get(date);
       const totals = [got && `<span class="good">In ${money(got)}</span>`, out && `<span>Out ${money(out)}</span>`].filter(Boolean).join(' · ');
@@ -974,7 +1022,7 @@ const VIEWS = {
     };
     return `
       <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}" aria-pressed="${a.id === acc}">${esc(a.emoji)} ${esc(a.name)}</button>`).join('')}</div>
-      <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month" ${hasLater ? '' : 'disabled'}>›</button></div>
+      <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month" ${hasLater(r) ? '' : 'disabled'}>›</button></div>
       <div class="card statement">
         ${st.started || st.opening ? `<div class="figures">
           ${box(`Opening, ${esc(shortDate(st.openedMidMonth ? st.startDate : isoDate(r.start)))}`, secret(st.opening))}
@@ -987,116 +1035,53 @@ const VIEWS = {
   },
 
   reports() {
-    const k = ui.reportKind;
-    const r = periodRange(k, ui.reportAnchor);
+    const k = ui.reportKind, r = periodRange(k, ui.reportAnchor), tab = ui.reportView;
     const items = db.entries.filter(e => inRange(e, r));
-    const f = flows(items);
-    const av = available(r, f);
     const cmp = compareSpending(k, ui.reportAnchor);
-    const change = cmp.fair ? (cmp.diff / cmp.prevSpent) * 100 : null;
-    const cats = byCategory(items);
-    const expenses = items.filter(e => e.type === 'expense');
-
-    const group = keyFn => { const m = new Map(); for (const e of expenses) { const key = keyFn(e); m.set(key, (m.get(key) || 0) + e.amount); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
-    const byMethod = group(e => e.method || 'other');
-    const byAcc = group(e => e.accountId);
-    const shareList = rows => `<ul class="list">${rows.map(([label, v, key]) => `<li class="tap" data-spend="${esc(key)}"><div class="grow title">${label}</div><span class="small muted">${Math.round((v / f.spent) * 100)}%</span><span class="amt">${money(v)}</span><span class="muted">›</span></li>`).join('')}</ul>`;
-
     return `
-      <div class="seg">${['week', 'month', 'year'].map(x => `<button data-kind="${x}" class="${x === k ? 'active' : ''}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
-      <div class="period-nav"><button data-rep="-1" aria-label="Previous">‹</button><strong>${esc(r.label)}</strong><button data-rep="1" aria-label="Next">›</button></div>
-      <div class="card">
-        <div class="stats">
-          ${stat('Income', money(f.income))}
-          ${stat('Spent', money(f.spent), change !== null ? `<div class="small ${change > 0 ? 'bad' : 'good'}">${pct(change)} vs ${cmp.current ? 'same days ' : ''}${k === 'week' ? '' : 'in '}${esc(cmp.prevName)}</div>` : '')}
-          ${savedStat('Saved', f, av)}
-        </div>
-        ${availableList(av, f, `Money at start of ${k}`)}
-        ${f.income > 0 ? `<div class="small muted" style="margin-top:10px">Income split</div>
-          <div class="bar" style="height:14px;display:flex"><div style="width:${Math.min(100, (f.spent / f.income) * 100)}%;background:var(--danger);border-radius:0"></div><div style="width:${Math.max(0, (f.saved / f.income) * 100)}%;background:var(--good);border-radius:0"></div></div>
-          <div class="row between small muted"><span>Spent ${Math.round((f.spent / f.income) * 100)}%</span><span>Saved ${Math.round((Math.max(0, f.saved) / f.income) * 100)}%</span></div>` : ''}
-        ${f.writeoff ? `<p class="small muted">Includes ${money(f.writeoff)} of loans written off.</p>` : ''}
-      </div>
-      ${f.saved || f.committees || f.lending || f.invested ? `<div class="card"><h2>Where the savings went</h2>${savingsBreakdown(f)}</div>` : ''}
-      ${spendingCompareCard(k, cmp)}
-      <div class="card" id="where-money">
-        <h2>Where the money went</h2>
-        ${cats.length ? `<ul class="list">${cats.map(({ id, cat, amount }) => `
-          <li class="tap" data-spend="cat:${esc(id)}"><div class="emoji">${esc(cat.emoji)}</div>
-            <div class="grow"><div class="row between"><span class="title">${esc(cat.name)}</span><span class="amt">${money(amount)}</span></div>
-            <div class="row"><div class="bar grow"><div style="width:${(amount / f.spent) * 100}%;background:${esc(cat.color)}"></div></div>
-            <span class="small muted" style="width:40px;text-align:right">${Math.round((amount / f.spent) * 100)}%</span></div></div><span class="muted">›</span></li>`).join('')}</ul>`
-          : '<div class="empty">No expenses in this period.</div>'}
-      </div>
-      ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [esc(METHOD_LABEL[m] || m), v, 'method:' + m]))}</div>
-      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v, 'acc:' + (id ?? '')]))}</div>` : ''}
+      <div class="seg">${['week', 'month', 'year'].map(x => `<button data-kind="${x}" class="${x === k ? 'active' : ''}" aria-pressed="${x === k}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
+      <div class="period-nav"><button data-rep="-1" aria-label="Previous">‹</button><strong>${esc(r.label)}</strong><button data-rep="1" aria-label="Next" ${hasLater(r) ? '' : 'disabled'}>›</button></div>
+      <div class="chips rep-tabs">${Object.entries(REPORT_TABS).map(([id, name]) => `<button class="chip ${id === tab ? 'active' : ''}" data-repview="${id}" aria-pressed="${id === tab}">${name}</button>`).join('')}</div>
+      ${tab === 'compared' ? spendingCompareCard(k, cmp) : tab === 'savings' ? savingsReport(k, r, flows(items), cmp.current) : spendingReport(items, cmp)}
       ${k === 'month' ? reportPdfButton(r) : ''}`;
   },
 
   invest() {
-    const r = periodRange('month', ui.savAnchor);
-    const f = flows(db.entries.filter(e => inRange(e, r)));
-    const av = available(r, f);
+    const month = periodRange('month', new Date()), f = flows(db.entries.filter(e => inRange(e, month)));
     const lend = lendingOutstanding(), com = committeesNet(), inv = investmentsValue(), acc = totalInAccounts();
+    const parts = [['Accounts', acc, 'acc'], ['Investments', inv, 'inv'], [com < 0 ? 'Committees, still to pay' : 'Committees', com, 'com'], ['Lent out', lend, 'lend']];
     const people = db.people.map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
-    const coms = db.committees.map(c => ({ c, s: committeeSummary(c) }));
-    const invs = db.investments.map(i => ({ i, s: investmentSummary(i) }));
-    const totalIn = sum(invs, x => x.s.invested), totalGain = inv - totalIn;
+    const section = (title, add, rows, none) => `
+      <div class="card section">
+        <div class="card-top"><h2>${title}</h2>${add}</div>
+        ${rows.length ? `<ul class="list">${rows.join('')}</ul>` : `<div class="empty">${none}</div>`}
+      </div>`;
+    const row = (attr, emoji, name, sub, right) => `
+          <li class="tap" ${attr}><div class="emoji">${emoji}</div>
+            <div class="grow"><div class="area-name">${name}</div><div class="small muted">${sub}</div></div>
+            <div class="right">${right}</div><span class="muted">›</span></li>`;
     return `
       <div class="card money-card">
         <div class="money-label">What you own (net worth)</div>
-        <div class="money-total">${secret(acc + lend + com + inv)}${eyeButton('data-reveal')}</div>
-        <ul class="list">
-          <li><div class="grow">In your accounts</div>${secret(acc)}</li>
-          <li><div class="grow">Lent out (to get back)</div>${secret(lend)}</li>
-          <li><div class="grow">Committees ${com < 0 ? '<span class="small muted">(still to pay)</span>' : ''}</div>${secret(com)}</li>
-          <li><div class="grow">Investments (current value)</div>${secret(inv)}</li>
-        </ul>
+        <div class="money-total">${secret(acc + lend + com + inv)}</div>
+        <div class="split" aria-hidden="true">${ui.showAmounts ? parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div class="own-${c}" style="flex:${v}"></div>`).join('') : ''}</div>
+        <div class="figures">${parts.map(([name, v, c]) => `<div><div class="label"><i class="own-${c}"></i>${name}</div>${secret(v)}</div>`).join('')}</div>
       </div>
-      <div class="card">
-        <div class="period-nav" style="margin-top:0"><button data-sav="-1" aria-label="Previous month">‹</button><strong>Saved in ${esc(r.label)}</strong><button data-sav="1" aria-label="Next month">›</button></div>
-        <div class="stats">${stat('Income', money(f.income))}${stat('Spent', money(f.spent))}${savedStat('Saved', f, av, f.writeoff ? `<div class="small muted">after ${money(f.writeoff)} written off</div>` : '')}</div>
-        ${availableList(av, f, 'Money at start of month')}
-        ${savingsBreakdown(f)}
-      </div>
-
-      <div class="card">
-        <h2>Lending</h2>
-        ${people.length ? `<ul class="list">${people.map(({ p, s }) => `
-          <li class="tap" data-person="${esc(p.id)}"><div class="emoji">🤝</div>
-            <div class="grow"><div class="title">${esc(p.name)}</div><div class="small muted">Lent ${secretText(s.lent)} · returned ${secretText(s.returned)}</div></div>
-            <div class="right"><div>${secret(s.outstanding)}</div><div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div></div></li>`).join('')}</ul>`
-          : '<div class="empty">No one owes you money.</div>'}
-        <div class="btn-row"><button class="btn secondary" data-new="lend">+ Lend money</button>${people.length ? '<button class="btn secondary" data-new="repay">Money returned</button>' : ''}</div>
-      </div>
-
-      <div class="card">
-        <h2>Committees</h2>
-        ${coms.length ? `<ul class="list">${coms.map(({ c, s }) => `
-          <li class="tap" data-com="${esc(c.id)}"><div class="emoji">🗓️</div>
-            <div class="grow"><div class="title">${esc(c.name)}</div><div class="small muted">${s.paidCount}/${esc(c.months)} paid · ${s.left} left · ${money(c.installment)}/month</div>
-              <span class="badge ${s.cls}">${esc(s.status)}</span></div>
-            <div class="right"><div>${secret(s.net)}</div></div></li>`).join('')}</ul>`
-          : '<div class="empty">No committees yet.</div>'}
-        <div class="btn-row"><button class="btn secondary" data-newcom>+ New committee</button>${coms.length ? '<button class="btn secondary" data-new="cpay">Pay installment</button>' : ''}</div>
-      </div>
-
-      <div class="card">
-        <h2>Investments</h2>
-        ${invs.length ? `
-          <div class="stats" style="margin-bottom:8px">
-            ${stat('Put in', secret(totalIn))}
-            ${stat('Worth now', secret(inv), `<div class="small ${totalGain > 0 ? 'good' : totalGain < 0 ? 'bad' : 'muted'}">${ui.showAmounts ? (totalGain >= 0 ? '+' : '') + money(totalGain) : ''}${totalIn ? ' (' + pct((totalGain / totalIn) * 100) + ')' : ''}</div>`)}
-          </div>
-          <ul class="list">${invs.map(({ i, s }) => `
-            <li class="tap" data-inv="${esc(i.id)}"><div class="emoji">📈</div>
-              <div class="grow"><div class="title">${esc(i.name)}</div><div class="small muted">${esc(i.kind)} · put in ${secretText(s.invested)}</div></div>
-              <div class="right"><div>${secret(s.current)}</div>
-                <span class="badge ${s.status}">${STATUS_LABEL[s.status]}${s.status !== 'new' && s.invested ? ' ' + pct(s.ret) : ''}</span></div></li>`).join('')}</ul>`
-          : '<div class="empty">No investments yet.</div>'}
-        <div class="btn-row"><button class="btn secondary" data-newinv>+ New investment</button>${invs.length ? '<button class="btn secondary" data-new="invest">Invest more</button>' : ''}</div>
-        <p class="small muted">Update each investment's value from time to time. It shows <b>Growing</b> above +1%, <b>Losing</b> below −1%, and <b>Stagnant</b> in between.</p>
-      </div>`;
+      <div class="card section"><ul class="list">${f.saved < 0
+        ? row('data-savedmonth', '🌱', `Used from earlier money in ${esc(MONTHS_FULL[month.start.getMonth()])}`, 'Spent more than the income', `<span class="amt">${money(-f.saved)}</span>`)
+        : row('data-savedmonth', '🌱', `Saved in ${esc(MONTHS_FULL[month.start.getMonth()])}`, f.income > 0 ? `${Math.round((f.saved / f.income) * 100)}% of income` : 'No income recorded yet', `<span class="amt">${money(f.saved)}</span>`)}</ul></div>
+      ${section('Investments', '<button class="link-btn" data-newinv>+ Add</button>', db.investments.map(i => {
+        const s = investmentSummary(i);
+        return row(`data-inv="${esc(i.id)}"`, '📈', esc(i.name), `Put in ${secretText(s.invested)}`,
+          `${secret(s.current)}<div><span class="badge ${s.status}">${STATUS_LABEL[s.status]}${s.status !== 'new' && s.invested ? ' ' + pct(s.ret) : ''}</span></div>`);
+      }), 'No investments yet.')}
+      ${section('Committees', '<button class="link-btn" data-newcom>+ Add</button>', db.committees.map(c => {
+        const s = committeeSummary(c);
+        return row(`data-com="${esc(c.id)}"`, '🗓️', esc(c.name), `${s.paidCount} of ${esc(c.months)} paid · ${s.received > 0 ? (s.net < -0.5 ? 'payout received, you still owe' : s.left ? 'payout received' : 'completed') : `payout ${s.payoutMonth ? esc(monthLabel(s.payoutMonth)) : 'turn ' + esc(c.payoutTurn)}`}`, secret(s.net));
+      }), 'No committees yet.')}
+      ${section('Lending', '<button class="link-btn" data-new="lend">+ Lend</button>', people.map(({ p, s }) =>
+        row(`data-person="${esc(p.id)}"`, '🤝', esc(p.name), `Returned ${secretText(s.returned)} of ${secretText(s.lent)}`,
+          `${secret(s.outstanding)}<div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div>`)), 'No one owes you money.')}`;
   },
 
   settings: () => (ui.settingsPage ? SETTINGS_PAGES[ui.settingsPage].html() : settingsList()),
@@ -2225,13 +2210,18 @@ $('#sheet-backdrop').addEventListener('click', () => askCloseSheet());
 $('#sheet').addEventListener('input', ev => { sheetTyped = true; if ('money' in ev.target.dataset) commaInput(ev.target); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) askCloseSheet(); });
 
+/** Opens Reports on this month, at one of its tabs. */
+function showReport(view) {
+  Object.assign(ui, { reportBar: null, reportKind: 'month', reportAnchor: new Date(), reportView: view });
+  showTab('reports');
+}
 const VIEW_ACTIONS = {
   edit: v => entryForm(db.entries.find(e => e.id === v)),
   spend: (v, el) => {
     const i = v.indexOf(':'), home = el.dataset.period === 'home';
     spendDetail({ by: v.slice(0, i), key: v.slice(i + 1), kind: home ? 'month' : ui.reportKind, anchor: home ? new Date() : new Date(ui.reportAnchor) });
   },
-  seeall: () => { ui.reportBar = null; ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); window.scrollTo(0, 0); },
+  seeall: () => showReport('spending'),
   go: v => showTab(v),
   accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
   histacc: v => { ui.historyAcc = v; render(); $('#view .chip.active').scrollIntoView({ block: 'nearest', inline: 'center' }); },
@@ -2239,7 +2229,9 @@ const VIEW_ACTIONS = {
   bar: v => { ui.reportBar = Number(v); render(); $(`#view [data-bar="${ui.reportBar}"]`)?.focus({ preventScroll: true }); },
   rep: v => { ui.reportBar = null; ui.reportAnchor = shiftAnchor(ui.reportKind, ui.reportAnchor, Number(v)); render(); },
   kind: v => { ui.reportBar = null; ui.reportKind = v; ui.reportAnchor = new Date(); render(); },
-  sav: v => { ui.savAnchor = shiftAnchor('month', ui.savAnchor, Number(v)); render(); },
+  repview: v => { ui.reportView = v; render(); },
+  repopen: v => { ui.reportOpen = ui.reportOpen === v ? null : v; render(); },
+  savedmonth: () => showReport('savings'),
   person: v => personDetail(v),
   com: v => committeeDetail(v),
   inv: v => investmentDetail(v),
@@ -2269,8 +2261,6 @@ const VIEW_ACTIONS = {
 };
 const VIEW_TARGETS = Object.keys(VIEW_ACTIONS).map(k => `[data-${k}]`).join();
 $('#view').addEventListener('click', ev => {
-  const eye = ev.target.closest('[data-reveal]');
-  if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
   const el = ev.target.closest(VIEW_TARGETS);
   if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it

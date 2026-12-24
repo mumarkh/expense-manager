@@ -15,7 +15,7 @@ async function report(entries, kind, { openingDate = '2024-01-01', anchor } = {}
   const data = baseData({ entries });
   data.settings.openingDate = openingDate;
   const app = await openApp(data, { beforeLoad });
-  await app.page.evaluate(([k, a]) => { ui.tab = 'reports'; ui.reportKind = k; if (a) ui.reportAnchor = parseDate(a); render(); }, [kind, anchor]);
+  await app.page.evaluate(([k, a]) => { ui.tab = 'reports'; ui.reportView = 'compared'; ui.reportKind = k; if (a) ui.reportAnchor = parseDate(a); render(); }, [kind, anchor]);
   app.card = async () => flat(await app.page.textContent('#spend-compare'));
   app.values = () => app.page.$$eval('.cmp-col', c => c.map(x => [...x.querySelectorAll('.cmp-label,.cmp-val')].map(v => v.textContent)));
   return app;
@@ -33,10 +33,11 @@ test('A running month is compared with the same days of the month before', async
     assert.match(text, /Rs 2,000 more/);
     assert.match(text, /Rs 6,000 up to 10 May, against Rs 4,000 by 10 Apr/);
     assert.match(text, /Average per day\s*Rs 600\s*was Rs 400/);
-    assert.match(flat(await page.textContent('#view')), /\+50% vs same days in April/);
     assert.deepEqual(await values(), [['1–7', '5.5K', '1K'], ['8–14', '500', '3K'], ['15–21', '·', '0'], ['22–28', '·', '50K'], ['29–31', '·', '0']]);
     const movers = await page.$$eval('#spend-compare li .amt', a => a.map(x => x.textContent));
     assert.deepEqual(movers, ['+Rs 4,500', '−Rs 2,500'], 'biggest change first; the later Rs 50,000 in April is left out');
+    await page.click('[data-repview="spending"]');
+    assert.match(flat(await page.innerText('#where-money')), /▲ Rs 2,000 more than by 10 Apr/, 'the Spending tab says the same');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

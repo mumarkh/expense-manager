@@ -66,9 +66,11 @@ test('"How you paid" and "Paid from" rows open their entries', async () => {
   const { page, context, errors } = await openApp(data());
   try {
     await page.click('.tabs button[data-tab="reports"]');
+    await page.click('[data-repopen="method"]');
     await page.click('#view [data-spend="method:cash"]');
     assert.deepEqual(await sheetIds(page), ['g2']);
     await page.click('#sheet .btn-row [data-close]');
+    await page.click('[data-repopen="acc"]');
     await page.click('#view [data-spend="acc:hbl"]');
     assert.deepEqual((await sheetIds(page)).sort(), ['g1', 'h1']);
     assert.deepEqual(errors, []);
