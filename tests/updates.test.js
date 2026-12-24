@@ -9,7 +9,7 @@ after(teardown);
 
 /** Opens the app as if inside the Android wrapper, with a fake updater. */
 async function openNative(check, installSteps = ['installing']) {
-  const { page, context, errors } = await openApp(baseData(), { beforeLoad: async p => {
+  const { page, context, errors, dialogs } = await openApp(baseData(), { beforeLoad: async p => {
     await p.addInitScript(([check, steps]) => {
       const listeners = {};
       window.__calls = { check: 0, install: 0 };
@@ -20,14 +20,18 @@ async function openNative(check, installSteps = ['installing']) {
         Plugins: {
           App: plugin({ exitApp() {} }),
           AppUpdater: plugin({
-            check: async () => { window.__calls.check++; return check; },
-            install: () => new Promise(res => { window.__calls.install++; window.__finishInstall = () => res({ status: steps.shift() }); }),
+            check: async () => { window.__calls.check++; return window.__nextCheck || check; },
+            install: () => new Promise((res, rej) => {
+              window.__calls.install++;
+              window.__finishInstall = (more = {}) => res({ status: steps.shift(), ...more });
+              window.__failInstall = msg => rej(new Error(msg));
+            }),
           }),
         },
       };
     }, [check, installSteps]);
   } });
-  return { page, context, errors };
+  return { page, context, errors, dialogs };
 }
 
 const NEW = { available: true, currentCode: 7, currentName: '1.7', versionCode: 12, versionName: '1.12', notes: 'Refreshed look <b>bold</b>' };
@@ -65,6 +69,30 @@ test('first update asks Android for install permission, then carries on', async 
   assert.equal(await page.innerText('[data-update]'), 'Continue update');
   await page.evaluate(() => window.__emit('resume'));
   assert.equal(await page.evaluate(() => window.__calls.install), 2, 'coming back starts the install again');
+  await context.close();
+  assert.deepEqual(errors, []);
+});
+
+test('a release that lands during the update: the card follows the version installed', async () => {
+  const { page, context, errors } = await openNative(NEW);
+  await page.waitForSelector('#update-card');
+  await page.click('[data-update]');
+  await page.evaluate(() => window.__finishInstall({ versionCode: 13, versionName: '1.13' }));
+  await page.waitForFunction(() => /New version 1\.13/.test(document.querySelector('#update-card').textContent));
+  await context.close();
+  assert.deepEqual(errors, []);
+});
+
+test('a failed download looks for the newest release again', async () => {
+  const { page, context, errors, dialogs } = await openNative(NEW);
+  await page.waitForSelector('#update-card');
+  await page.evaluate(() => { window.__nextCheck = { available: true, currentCode: 7, currentName: '1.7', versionCode: 14, versionName: '1.14', notes: '' }; });
+  await page.click('[data-update]');
+  await page.evaluate(() => window.__failInstall('Could not download the update: the download was damaged'));
+  await page.waitForFunction(() => window.__calls.check === 2);
+  await page.waitForFunction(() => /New version 1\.14/.test(document.querySelector('#update-card').textContent));
+  assert.equal(await page.innerText('[data-update]'), 'Update now');
+  assert.match(dialogs.join(' '), /damaged/);
   await context.close();
   assert.deepEqual(errors, []);
 });

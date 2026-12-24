@@ -48,7 +48,7 @@ public class AppUpdaterPlugin extends Plugin {
     public void check(PluginCall call) {
         worker.execute(() -> {
             try {
-                JSONObject info = new JSONObject(new String(fetch(MANIFEST_URL, 64 * 1024), StandardCharsets.UTF_8));
+                JSONObject info = readManifest();
                 latest = info;
                 PackageInfo pkg = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
                 long current = pkg.getLongVersionCode();
@@ -84,22 +84,30 @@ public class AppUpdaterPlugin extends Plugin {
             call.resolve(ret);
             return;
         }
-        final JSONObject info = latest;
         worker.execute(() -> {
             try {
-                long code = info.optLong("versionCode", 0);
-                String sha = info.optString("sha256", "").toLowerCase(Locale.ROOT);
                 File dir = new File(getContext().getCacheDir(), "updates");
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no space for the download");
-                File apk = new File(dir, "expense-manager-" + code + ".apk");
-                if (!apk.isFile() || !sha256(apk).equals(sha)) {
+                // Releases can come out minutes apart, and the APK at the fixed URL is always the
+                // newest one. So read version.json again now, not the copy from the last check, and
+                // if the file still does not match, read it once more in case a release landed
+                // during the download.
+                File apk = null;
+                JSONObject info = null;
+                for (int attempt = 0; attempt < 3 && apk == null; attempt++) {
+                    info = readManifest();
+                    long code = info.optLong("versionCode", 0);
+                    String sha = info.optString("sha256", "").toLowerCase(Locale.ROOT);
+                    if (sha.isEmpty()) throw new IOException("the release has no checksum");
+                    File f = new File(dir, "expense-manager-" + code + ".apk");
+                    if (f.isFile() && sha256(f).equals(sha)) { apk = f; break; }
                     clean(dir);
-                    download(APK_URL, apk);
-                    if (!sha.isEmpty() && !sha256(apk).equals(sha)) {
-                        apk.delete();
-                        throw new IOException("the download was damaged, please try again");
-                    }
+                    download(APK_URL, f);
+                    if (sha256(f).equals(sha)) apk = f;
+                    else f.delete();
                 }
+                if (apk == null) throw new IOException("the download was damaged, please try again in a few minutes");
+                latest = info;
                 Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setDataAndType(uri, "application/vnd.android.package-archive");
@@ -107,11 +115,17 @@ public class AppUpdaterPlugin extends Plugin {
                 getContext().startActivity(intent);
                 JSObject ret = new JSObject();
                 ret.put("status", "installing");
+                ret.put("versionCode", info.optLong("versionCode", 0));
+                ret.put("versionName", info.optString("versionName", ""));
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Could not download the update: " + e.getMessage());
             }
         });
+    }
+
+    private JSONObject readManifest() throws Exception {
+        return new JSONObject(new String(fetch(MANIFEST_URL, 64 * 1024), StandardCharsets.UTF_8));
     }
 
     private HttpURLConnection open(String url) throws IOException {
