@@ -35,7 +35,7 @@
   }
 }
 /* A chosen theme: applyTheme() in app.js sets the --light-*, --dark-*, --from and --to values */
-:root[data-theme] {
+:root[data-themed] {
   --bg: var(--light-bg); --card: var(--light-card); --line: var(--light-line); --muted: #525b58;
   --brand: var(--light-brand); --brand-soft: var(--light-soft);
   --banner: linear-gradient(135deg, var(--from), var(--to));
@@ -44,7 +44,7 @@
   --page: linear-gradient(165deg, var(--light-page-a), var(--light-bg) 50%, var(--light-page-b));
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme] {
+  :root[data-themed] {
     --bg: var(--dark-bg); --card: var(--dark-card); --line: var(--dark-line); --muted: #a4b0ab;
     --brand: var(--dark-brand); --brand-soft: var(--dark-soft);
     --page: linear-gradient(165deg, var(--dark-page-a), var(--dark-bg) 50%, var(--dark-page-b));
