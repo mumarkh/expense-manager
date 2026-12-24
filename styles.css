@@ -264,9 +264,24 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 .figures .label { font-size: .82rem; color: var(--muted); }
 .figures .amt { font-size: 1.08rem; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
-.days { padding: 2px 14px 6px; }
-.day-line { display: flex; justify-content: space-between; gap: 8px; padding-top: 12px; font-size: .82rem; font-weight: 600; color: var(--muted); }
-.days .list:not(:last-child) { border-bottom: 1px solid var(--line); }
+.days { padding: 0; overflow: hidden; }
+.days-head { display: flex; justify-content: space-between; align-items: center; margin: 0 4px; font-size: .88rem; }
+.day + .day { border-top: 1px solid var(--line); }
+.day h2 { margin: 0; font-size: 1rem; }
+.day .day-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 8px 14px; border: 0; background: none; text-align: left; }
+.day.open .day-line { background: var(--brand-soft); }
+.day .day-line:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.day-date, .day-count { display: block; }
+.day-date { font-weight: 700; }
+.day-count { font-size: .82rem; font-weight: 400; color: var(--muted); }
+.day .day-total { font-size: .95rem; font-weight: 700; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.day .day-total span { display: block; }
+.day.open .chev { transform: rotate(180deg); }
+.day .list { padding: 0 14px; }
+/* Search results: one plain line per month */
+div.day-line { display: flex; justify-content: space-between; gap: 8px; padding: 12px 14px 0; font-size: .82rem; font-weight: 600; color: var(--muted); }
+div.day-line + .list { padding: 0 14px 6px; }
+div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .chips.scroll .chip { min-height: 48px; padding: 0 16px; }
 
 /* Reports: spending next to the period before */

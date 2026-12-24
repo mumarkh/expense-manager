@@ -871,6 +871,7 @@ function spendingCompareCard(kind, c) {
 
 // Balances start hidden on every launch; one eye in the top bar shows or hides them all.
 const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, reportView: 'spending', reportOpen: null, historyAnchor: new Date(), historyAcc: 'all',
+  historyDays: {}, // days the user opened or closed in History (date: true or false); otherwise only the newest day is open
   showAmounts: false, hasSecrets: false, banksOpen: false,
   search: null, // what is searched for on the History tab, or null
   settingsPage: null }; // a key of SETTINGS_PAGES, or null for the list
@@ -1054,11 +1055,16 @@ const VIEWS = {
     const groups = new Map();
     for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
     const box = (label, value) => `<div><div class="label">${label}</div>${value}</div>`;
-    const day = ([date, list]) => {
-      const { in: got, out, card } = st.days.get(date);
-      const totals = [got && `<span class="good">In ${money(got)}</span>`, out && `<span>Out ${money(out)}</span>`, card && `<span>Card ${money(card)}</span>`].filter(Boolean).join(' · ');
-      return `<div class="day-line"><span>${esc(prettyDate(date).replace(/ \d{4}$/, ''))}</span>${list.length > 1 && totals ? `<span class="day-total">${totals}</span>` : ''}</div>
-        <ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul>`;
+    const dates = [...groups.keys()], isOpen = date => ui.historyDays[date] ?? date === dates[0]; // the newest day starts open
+    const allOpen = dates.every(isOpen);
+    const day = date => {
+      const list = groups.get(date), open = isOpen(date), { in: got, out, card } = st.days.get(date);
+      const moved = got || out || card ? 0 : sum(list.filter(e => e.type === 'transfer'));
+      const totals = [out && `<span>Out ${money(out)}</span>`, card && `<span>Card ${money(card)}</span>`, got && `<span class="good">In ${money(got)}</span>`, moved && `<span>Moved ${money(moved)}</span>`].filter(Boolean).join(' ');
+      return `<section class="day ${open ? 'open' : ''}"><h2><button type="button" class="day-line" data-day="${esc(date)}" aria-expanded="${open}">
+          <span class="grow"><span class="day-date">${esc(prettyDate(date).replace(/ \d{4}$/, ''))}</span> <span class="day-count">${entriesText(list.length)}</span></span>
+          <span class="day-total">${totals}</span><span class="chev muted">${ICON.chevron}</span></button></h2>
+        ${open ? `<ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul>` : ''}</section>`;
     };
     return `
       ${searchRow()}
@@ -1072,7 +1078,8 @@ const VIEWS = {
           ${box('Money out', `<span class="amt">${st.moneyOut ? '−' : ''}${money(st.moneyOut)}</span>`)}
         </div>` : `<div class="empty">You started tracking on ${esc(prettyDate(st.startDate))}, so there is no balance for this month.</div>`}
       </div>
-      ${items.length ? `<div class="card days">${[...groups.entries()].map(day).join('')}</div>` : '<div class="empty">No entries in this month.</div>'}`;
+      ${items.length ? `${dates.length > 1 ? `<div class="days-head"><span class="muted">${dates.length} days with entries</span><button type="button" class="link-btn" data-alldays="${allOpen ? 'close' : 'open'}">${allOpen ? 'Close all' : 'Open all'}</button></div>` : ''}
+      <div class="card days">${dates.map(day).join('')}</div>` : '<div class="empty">No entries in this month.</div>'}`;
   },
 
   reports() {
@@ -1618,6 +1625,7 @@ function entryForm(existing, preset = {}) {
       }
       if (existing) db.entries = db.entries.map(x => (x.id === existing.id ? rec : x));
       else db.entries.push(rec);
+      ui.historyDays[rec.date] = true; // so History shows what was just saved
       db.settings.lastAccount = st.accountId;
       persist(); closeSheet(); render();
       if (existing) { toast('Saved'); return; }
@@ -2278,6 +2286,8 @@ const VIEW_ACTIONS = {
   go: v => showTab(v),
   accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
   histacc: v => { ui.historyAcc = v; render(); $('#view .chip.active').scrollIntoView({ block: 'nearest', inline: 'center' }); },
+  day: (v, el) => { ui.historyDays[v] = el.getAttribute('aria-expanded') !== 'true'; render(); $(`#view [data-day="${v}"]`)?.focus({ preventScroll: true }); },
+  alldays: v => { for (const b of document.querySelectorAll('#view [data-day]')) ui.historyDays[b.dataset.day] = v === 'open'; render(); $('#view [data-alldays]').focus({ preventScroll: true }); },
   hist: v => { ui.historyAnchor = shiftAnchor('month', ui.historyAnchor, Number(v)); render(); },
   bar: v => { ui.reportBar = Number(v); render(); $(`#view [data-bar="${ui.reportBar}"]`)?.focus({ preventScroll: true }); },
   rep: v => { ui.reportBar = null; ui.reportAnchor = shiftAnchor(ui.reportKind, ui.reportAnchor, Number(v)); render(); },

@@ -93,6 +93,7 @@ test('hostile backup: no payload runs on any screen or detail sheet', async () =
       await page.click('#sheet [data-close]');
     }
     await page.click('.tabs button[data-tab="history"]');
+    if (await page.$('[data-alldays="open"]')) await page.click('[data-alldays]');
     for (const id of ['x1', 'x2', 'x3', 'x4', 'x5', 'x6']) {
       await page.click(`[data-edit="${id}"]`); await assertClean(page, 'edit ' + id);
       await page.click('#sheet [data-close]');
