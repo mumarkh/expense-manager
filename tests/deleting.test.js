@@ -190,3 +190,59 @@ test('deleted items in a backup file are checked and shown as plain text', async
   assert.equal(await page.evaluate(() => window.hacked || db.trash[0].item.extra), undefined);
   assert.deepEqual(errors, []);
 });
+
+const bill = (more = {}) => ({ id: 'net', name: 'Internet', action: 'sendpay', amount: 3000, accountId: 'hbl', categoryId: 'utilities', every: 'month', day: 5, remind: 0, next: '2026-02-05', ...more });
+const paid = { origin: 'recurring', recurringId: 'net', recurringDue: '2026-01-05' };
+
+test('deleting a recurring payment makes it due again, and restoring it does not ask twice', async () => {
+  const e = spend('Internet', paid);
+  const { page } = await openApp(baseData({ entries: [e], recurring: [bill()] }));
+  await page.evaluate(id => entryForm(db.entries.find(x => x.id === id)), e.id);
+  await page.click('#sheet [data-del]');
+  assert.equal((await stored(page)).recurring[0].next, '2026-01-05');
+  await openTrash(page);
+  await restore(page, 'Internet');
+  assert.equal((await stored(page)).recurring[0].next, '2026-02-05');
+});
+
+test('a payment restored while its recurring item is also deleted still counts as paid', async () => {
+  const { page } = await openApp(baseData({ entries: [spend('Paid', paid)], recurring: [bill()] }));
+  const next = await page.evaluate(() => {
+    const e = db.entries[0];
+    moveToTrash('entry', e); undoSettled(e);
+    moveToTrash('recurring', db.recurring[0]);
+    restoreFromTrash(db.trash.find(t => t.kind === 'entry'));
+    restoreFromTrash(db.trash[0]);
+    return db.recurring[0].next;
+  });
+  assert.equal(next, '2026-02-05');
+});
+
+test('a deleted recurring item can be restored after a reload', async () => {
+  const { page, errors } = await openApp(baseData({ recurring: [bill()] }));
+  await page.evaluate(() => recurringForm(db.recurring[0]));
+  await page.click('#sheet [data-del]');
+  assert.equal((await stored(page)).recurring.length, 0);
+  await page.reload();
+  await openTrash(page);
+  await restore(page, 'Internet');
+  const d = await stored(page);
+  assert.equal(d.recurring[0].next, '2026-02-05');
+  assert.equal(d.recurring[0].categoryId, 'utilities');
+  assert.deepEqual(errors, []);
+});
+
+test('restoring a category or a committee brings back its recurring items', async () => {
+  const { page } = await openApp(baseData({ committees: [{ id: 'c', name: 'Office', installment: 1000, months: 12, payoutTurn: 5, startMonth: '2026-01' }],
+    recurring: [bill(), bill({ id: 'com', name: 'Installment', action: 'cpay', categoryId: undefined, committeeId: 'c' })] }));
+  await page.evaluate(() => categoryForm(db.categories.find(c => c.id === 'utilities')));
+  await page.click('#sheet [data-delcat]');
+  await page.evaluate(() => committeeForm(db.committees[0]));
+  await page.click('#sheet [data-delcom]');
+  assert.deepEqual((await stored(page)).recurring.map(r => r.categoryId), ['other']);
+  await page.reload();
+  await openTrash(page);
+  await restore(page, 'Utility bills');
+  await restore(page, 'Office');
+  assert.deepEqual((await stored(page)).recurring.map(r => r.categoryId || r.committeeId), ['utilities', 'c']);
+});

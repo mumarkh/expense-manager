@@ -17,6 +17,7 @@
        invest / divest   money into / out of an investment                   -/+account
    - people, committees, investments, valuations, categories
    - trash:       single items deleted in the last 30 days, see "Recently deleted"
+   - recurring:   bills, salary and so on that repeat (see recurring.js)
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
    ============================================================ */
@@ -214,6 +215,7 @@ const Store = {
       investments: [],
       valuations: [],
       trash: [],
+      recurring: [],
       settings: { openingDate: today(), setupDone: false, lastAccount: null },
       updatedAt: new Date().toISOString(),
     };
@@ -319,7 +321,7 @@ const ENTRY_TYPES = ['income', 'expense', 'transfer', 'lend', 'repay', 'writeoff
 const METHODS = ['pos', 'online', 'transfer', 'cash', 'atm', 'own', 'other'];
 const SOURCES = ['salary', 'transfer', 'other'];
 // What can be in "Recently deleted", and the list each kind belongs to.
-const TRASH_KINDS = { entry: 'entries', account: 'accounts', category: 'categories', person: 'people', committee: 'committees', investment: 'investments', value: 'valuations' };
+const TRASH_KINDS = { entry: 'entries', account: 'accounts', category: 'categories', person: 'people', committee: 'committees', investment: 'investments', value: 'valuations', recurring: 'recurring' };
 const KEEP_DAYS = 30;
 const daysLeft = t => Math.min(KEEP_DAYS, Math.ceil(KEEP_DAYS - (Date.now() - Date.parse(t.deletedAt)) / 864e5));
 const stillKept = t => daysLeft(t) > 0;
@@ -358,6 +360,7 @@ function sanitize(d, out) {
     if (METHODS.includes(e.method)) r.method = e.method;
     if (SOURCES.includes(e.source)) r.source = e.source;
     if (e.ref != null) r.ref = txt(e.ref, 100);
+    if (e.recurringId != null && isValidDate(e.recurringDue)) { r.recurringId = txt(e.recurringId, 64); r.recurringDue = e.recurringDue; }
     return r;
   }).filter(e => e.amount > 0);
 
@@ -380,9 +383,11 @@ function sanitize(d, out) {
   out.trash = list(d.trash).filter(t => Object.hasOwn(TRASH_KINDS, t.kind)).map(t => {
     const r = { kind: t.kind, deletedAt: stamp(t.deletedAt) || new Date().toISOString(), item: clean(TRASH_KINDS[t.kind], [t.item])[0] };
     if (t.kind === 'investment') r.valuations = clean('valuations', t.valuations);
+    if (t.kind === 'committee' || t.kind === 'investment') r.recurring = clean('recurring', t.recurring);
     if (t.kind === 'category') r.moved = (Array.isArray(t.moved) ? t.moved : []).filter(id => typeof id === 'string').map(id => id.slice(0, 64));
     return r;
   }).filter(t => t.item && stillKept(t));
+  out.recurring = cleanRecurring(d.recurring);
 
   const st = isObj(d.settings) ? d.settings : {};
   out.settings = {
@@ -865,7 +870,7 @@ const VIEWS = {
     const cats = byCategory(month).slice(0, 3);
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
-    return `${updateCard()}
+    return `${updateCard()}${dueCard()}
       <div class="card money-card">
         <div class="money-label">Your money</div>
         <div class="money-total">${secret(totalInAccounts())}${eyeButton('data-reveal')}</div>
@@ -1043,6 +1048,7 @@ const VIEWS = {
         <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
         <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Setup again</button></div>
       </div>
+      ${recurringCard()}
       <div class="card">
         <h2>Expense categories</h2>
         <ul class="list">${db.categories.map(c => `
@@ -1363,7 +1369,7 @@ function entryForm(existing, preset = {}) {
         draw(s);
       } else if ('newperson' in b.dataset) { capture(s); st.newPerson = true; draw(s); s.querySelector('#f-newperson')?.focus(); }
       else if ('del' in b.dataset) {
-        if (confirm(`Delete this entry? ${CAN_RESTORE}`)) { moveToTrash('entry', existing); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
+        if (confirm(`Delete this entry? ${CAN_RESTORE}`)) { moveToTrash('entry', existing); undoSettled(existing); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
       } else if ('close' in b.dataset) closeSheet();
     };
     s.onsubmit = ev => {
@@ -1379,6 +1385,7 @@ function entryForm(existing, preset = {}) {
         createdAt: existing?.createdAt || new Date().toISOString(), origin: existing?.origin || 'manual',
       };
       if (existing?.ref) rec.ref = existing.ref;
+      if (existing?.recurringId) { rec.recurringId = existing.recurringId; rec.recurringDue = existing.recurringDue; }
       if (act.source) rec.source = act.source;
       if (act.method) rec.method = act.method;
       if (act.needs === 'category') rec.categoryId = st.categoryId;
@@ -1615,6 +1622,7 @@ function categoryForm(existing) {
         if (db.categories.length <= 1) { toast('Keep at least one category'); return; }
         if (!confirm(`Delete "${existing.name}"? ${CAN_RESTORE}`)) return;
         const inIt = db.entries.filter(e => e.type === 'expense' && e.categoryId === existing.id);
+        inIt.push(...db.recurring.filter(r => r.categoryId === existing.id));
         moveToTrash('category', existing, { moved: inIt.map(e => e.id) });
         if (inIt.length) { const other = otherCategory(); inIt.forEach(e => { e.categoryId = other.id; }); }
         persist(); closeSheet(); render(); toast('Moved to Recently deleted');
@@ -1693,7 +1701,7 @@ function committeeForm(existing) {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) closeSheet();
-      else if ('delcom' in b.dataset && confirm(`Delete this committee? ${CAN_RESTORE}`)) { moveToTrash('committee', existing); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
+      else if ('delcom' in b.dataset && confirm(`Delete this committee? ${CAN_RESTORE}`)) { moveToTrash('committee', existing, { recurring: db.recurring.filter(r => r.committeeId === existing.id) }); db.recurring = db.recurring.filter(r => r.committeeId !== existing.id); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
     };
     s.onsubmit = ev => {
       ev.preventDefault();
@@ -1752,7 +1760,8 @@ function investmentForm(existing) {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) closeSheet();
       else if ('delinv' in b.dataset && confirm(`Delete this investment? ${CAN_RESTORE}`)) {
-        moveToTrash('investment', existing, { valuations: db.valuations.filter(v => v.investmentId === existing.id) });
+        moveToTrash('investment', existing, { valuations: db.valuations.filter(v => v.investmentId === existing.id), recurring: db.recurring.filter(r => r.investmentId === existing.id) });
+        db.recurring = db.recurring.filter(r => r.investmentId !== existing.id);
         db.valuations = db.valuations.filter(v => v.investmentId !== existing.id);
         persist(); closeSheet(); render(); toast('Moved to Recently deleted');
       }
@@ -1893,12 +1902,16 @@ function otherCategory() {
   return other;
 }
 
+/** Recurring items in use and deleted ones, which must stay in step with their entries too. */
+const everyRecurring = () => [...db.recurring, ...db.trash.flatMap(t => (t.kind === 'recurring' ? [t.item] : t.recurring || []))];
+
 /** Puts one deleted item back, with whatever it needs. Returns false if something it needs is gone for good. */
 function restoreFromTrash(t) {
   const { kind, item } = t;
-  const needs = [['account', item.accountId], ['account', item.toAccountId], ['person', item.personId], ['committee', item.committeeId], ['investment', item.investmentId]]
+  const recurs = kind === 'recurring'; // copes with a missing account by asking for another
+  const needs = [['account', !recurs && item.accountId], ['account', item.toAccountId], ['person', item.personId], ['committee', item.committeeId], ['investment', item.investmentId]]
     .filter(([k, id]) => id && !db[TRASH_KINDS[k]].some(x => x.id === id));
-  const parents = needs.map(([k, id]) => db.trash.find(x => x.kind === k && x.item.id === id));
+  const parents = needs.map(([k, id]) => db.trash.find(x => x.kind === k && x.item.id === id)).filter(p => p || !recurs);
   if (parents.includes(undefined)) return false;
   for (const p of new Set(parents)) restoreFromTrash(p);
 
@@ -1909,8 +1922,10 @@ function restoreFromTrash(t) {
   else if (kind === 'category') Object.assign(live, item); // "Other" was deleted and made again
   if (kind === 'account') db.accounts.sort((x, y) => (x.kind === 'cash') - (y.kind === 'cash')); // banks first, then cash
   if (kind === 'investment') db.valuations.push(...t.valuations);
-  if (kind === 'category') db.entries.forEach(e => { if (e.categoryId === 'other' && t.moved.includes(e.id)) e.categoryId = item.id; });
-  if (kind === 'entry' && item.type === 'expense' && !db.categories.some(c => c.id === item.categoryId)) {
+  if (t.recurring) db.recurring.push(...t.recurring);
+  if (kind === 'category') [...db.entries, ...db.recurring].forEach(e => { if (e.categoryId === 'other' && t.moved.includes(e.id)) e.categoryId = item.id; });
+  if (kind === 'entry') redoSettled(item);
+  if ((item.type === 'expense' || (recurs && item.categoryId)) && !db.categories.some(c => c.id === item.categoryId)) {
     // Its category was deleted since: treat it like the other expenses of that category.
     const cat = db.trash.find(x => x.kind === 'category' && x.item.id === item.categoryId);
     if (cat) cat.moved.push(item.id);
@@ -1936,7 +1951,7 @@ const SafetyCopies = {
   add(data, reason) { return this.set([...this.all(), { deletedAt: new Date().toISOString(), reason, data }]); },
 };
 
-const hasData = d => [d.entries, d.people, d.committees, d.investments, d.trash].some(x => x.length) || d.accounts.length > 1 || d.accounts.some(a => a.opening);
+const hasData = d => [d.entries, d.people, d.committees, d.investments, d.recurring, d.trash].some(x => x.length) || d.accounts.length > 1 || d.accounts.some(a => a.opening);
 
 /** Forgets what has been kept for longer than 30 days. */
 function dropExpired() {
@@ -1971,6 +1986,7 @@ function trashLabel({ kind, item }) {
     return { emoji: t.emoji, name: note || t.name, sub: `${money(item.amount)} · ${shortDate(item.date)}` };
   }
   if (kind === 'value') return { emoji: '📈', name: `Value of ${invById(item.investmentId).name}`, sub: `${money(item.value)} · ${shortDate(item.date)}` };
+  if (kind === 'recurring') return { emoji: recurEmoji(item), name: item.name, sub: `Recurring · ${money(item.amount)}` };
   const [emoji, sub] = { account: [item.emoji, 'Account'], category: [item.emoji, 'Category'], person: ['🤝', 'Person'], committee: ['🗓️', 'Committee'], investment: ['📈', 'Investment'] }[kind];
   return { emoji, name: item.name, sub };
 }
@@ -2040,7 +2056,7 @@ function emptyTrashSheet(n) {
 
 function wipeSheet() {
   let fileSaved = false;
-  const counts = [[db.accounts, 'account', 'accounts'], [db.entries, 'entry', 'entries'], [db.committees, 'committee', 'committees'], [db.investments, 'investment', 'investments']]
+  const counts = [[db.accounts, 'account', 'accounts'], [db.entries, 'entry', 'entries'], [db.committees, 'committee', 'committees'], [db.investments, 'investment', 'investments'], [db.recurring, 'recurring entry', 'recurring entries']]
     .filter(([l]) => l.length).map(([l, one, many]) => `${l.length} ${l.length === 1 ? one : many}`).join(', ');
   typeToDelete({
     title: 'Delete all data',
@@ -2115,6 +2131,8 @@ const VIEW_ACTIONS = {
   cat: v => categoryForm(db.categories.find(c => c.id === v)),
   newcat: () => categoryForm(),
   theme: () => themeForm(),
+  recurring: () => recurringList(),
+  paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
   export: () => exportBackup(),
@@ -2128,7 +2146,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
@@ -2217,6 +2235,12 @@ if (appPlugin) {
   });
   appPlugin.addListener('resume', onAppResume);
 }
+// Tapping a reminder opens Home, where the item can be confirmed.
+nativePlugin('LocalNotifications')?.addListener('localNotificationActionPerformed', () => { if ($('#sheet').hidden) { ui.tab = 'home'; render(); window.scrollTo(0, 0); } });
+syncReminders();
+// Left open overnight: show what became due today.
+let shownDay = today();
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; syncReminders(); if (shownDay !== today()) { shownDay = today(); render(); } });
 checkForUpdate();
 // The Android app ships its files inside the APK, so it needs no service worker.
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {

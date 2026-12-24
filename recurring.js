@@ -1,0 +1,467 @@
+'use strict';
+
+/* ============================================================
+   Recurring entries: bills, salary, committee installments and
+   investments that are set up once and confirmed when due.
+
+   Nothing is recorded until the person confirms. Each item keeps the
+   date of its next occurrence in `next`; confirming or skipping moves
+   it one week, month or year on. The recorded entry carries
+   `recurringId` and `recurringDue`, so deleting it makes the item due again.
+
+   Loaded before app.js (Home needs it on the first draw), so nothing
+   here may use app.js while loading, only inside functions.
+
+   db.recurring: { id, name, action (see ACTIONS), amount, varies, accountId,
+     categoryId | committeeId | investmentId, every: week | month | year,
+     day (weekday 0-6 or day of month 1-31), month (1-12, yearly only),
+     remind (days before), next, snooze (not shown before this date), createdAt }
+   ============================================================ */
+
+const RECUR_KINDS = [
+  { id: 'expense', name: 'Expense', emoji: '💸', actions: ['sendpay', 'online', 'pos', 'spend'] },
+  { id: 'income', name: 'Income', emoji: '💰', actions: ['salary', 'otherin', 'found'] },
+  { id: 'committee', name: 'Committee', emoji: '🗓️', actions: ['cpay'] },
+  { id: 'investment', name: 'Investment', emoji: '📈', actions: ['invest'] },
+];
+const RECUR_REMIND = [[0, 'On the day'], [1, '1 day before'], [3, '3 days before']];
+const REMIND_HOUR = 9;
+const recurKind = r => RECUR_KINDS.find(k => k.actions.includes(r.action));
+
+/* ---------------- Dates ---------------- */
+
+/** Day `day` of a month, or its last day when the month is shorter. `m` counts from 0 and may run over. */
+const dayInMonth = (y, m, day) => isoDate(new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate())));
+
+/** When `r` falls in the week (Mon-Sun), month or year that contains `date`. */
+function occurrenceIn(r, date) {
+  const d = parseDate(date);
+  if (r.every === 'week') return isoDate(addDays(periodRange('week', d).start, (r.day + 6) % 7));
+  return dayInMonth(d.getFullYear(), r.every === 'year' ? r.month - 1 : d.getMonth(), r.day);
+}
+/** The occurrence after the one on `date`. */
+function nextAfter(r, date) {
+  const d = parseDate(date);
+  if (r.every === 'week') return isoDate(addDays(d, 7));
+  if (r.every === 'year') return dayInMonth(d.getFullYear() + 1, r.month - 1, r.day);
+  return dayInMonth(d.getFullYear(), d.getMonth() + 1, r.day);
+}
+function firstDue(r, from) {
+  const d = occurrenceIn(r, from);
+  return d >= from ? d : nextAfter(r, d);
+}
+const dayBefore = (date, n) => isoDate(addDays(parseDate(date), -n));
+const daysUntil = date => Math.round((parseDate(date) - parseDate(today())) / 86400000);
+
+/* ---------------- Reading ---------------- */
+
+/** Checks saved or imported items, like the rest of sanitize() in app.js. */
+function cleanRecurring(items) {
+  return list(items).slice(0, 500).map(x => {
+    const every = ['week', 'month', 'year'].includes(x.every) ? x.every : 'month';
+    const r = { id: idOf(x.id), name: txt(x.name, 60).trim() || 'Recurring entry', action: txt(x.action, 32),
+      amount: round2(numIn(x.amount, 0, MAX_AMOUNT, 0)), varies: x.varies === true, accountId: txt(x.accountId, 64), every,
+      day: every === 'week' ? intIn(x.day, 0, 6, 1) : intIn(x.day, 1, 31, 1),
+      remind: RECUR_REMIND.some(([n]) => n === x.remind) ? x.remind : 0, createdAt: stamp(x.createdAt) };
+    if (every === 'year') r.month = intIn(x.month, 1, 12, 1);
+    for (const k of ['categoryId', 'committeeId', 'investmentId']) if (x[k] != null) r[k] = txt(x[k], 64);
+    r.next = isValidDate(x.next) ? x.next : firstDue(r, today());
+    if (isValidDate(x.snooze)) r.snooze = x.snooze;
+    return r;
+  }).filter(r => recurKind(r) && r.amount > 0);
+}
+
+/** Installments left for a committee item; anything else goes on until it is deleted. */
+function timesLeft(r) {
+  if (r.action !== 'cpay') return Infinity;
+  const c = db.committees.find(x => x.id === r.committeeId);
+  return c ? committeeSummary(c).left : 0;
+}
+const recurOut = r => DEBIT_TYPES.includes(actionById(r.action).type);
+const recurEmoji = r => entryTitle({ ...actionById(r.action), ...r, type: actionById(r.action).type }).emoji;
+const doneWord = r => ({ income: 'Received', investment: 'Done' }[recurKind(r).id] || 'Paid');
+function lastConfirmed(r) {
+  return sortNewest(db.entries.filter(e => e.recurringId === r.id))[0];
+}
+/** The set amount, or for one that changes, what it was last time. */
+const expectedAmount = r => (r.varies && lastConfirmed(r)?.amount) || r.amount;
+/** First day the item shows under "Due now". */
+const showsFrom = r => { const d = dayBefore(r.next, r.remind); return r.snooze && r.snooze > d ? r.snooze : d; };
+const byNext = (a, b) => a.next.localeCompare(b.next) || a.name.localeCompare(b.name);
+const activeRecurring = () => db.recurring.filter(r => timesLeft(r) > 0).sort(byNext);
+const isDue = r => showsFrom(r) <= today();
+
+function dueText(date) {
+  const n = daysUntil(date);
+  if (n === 0) return 'Due today';
+  if (n === 1) return 'Due tomorrow';
+  if (n > 1) return `Due in ${n} days`;
+  return `<span class="bad">${n === -1 ? 'Due yesterday' : 'Was due ' + esc(shortDate(date))}</span>`;
+}
+function scheduleText(r) {
+  const n = r.day, th = n + (n % 100 > 10 && n % 100 < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  if (r.every === 'week') return 'Every ' + DAYS[r.day];
+  return r.every === 'year' ? `Yearly on ${r.day} ${MONTHS[r.month - 1]}` : `Monthly on the ${th}`;
+}
+
+/** What is still to pay, and how many items are confirmed, in the current month. Overdue ones count too. */
+function recurringMonth() {
+  const r = periodRange('month', new Date()), from = isoDate(r.start), to = isoDate(r.end);
+  let toPay = 0, waiting = 0;
+  for (const x of activeRecurring()) {
+    const left = timesLeft(x), amount = expectedAmount(x);
+    for (let d = x.next, i = 0; d < to && i < left; d = nextAfter(x, d), i++) { waiting++; if (recurOut(x)) toPay += amount; }
+  }
+  const ids = new Set(db.recurring.map(x => x.id));
+  const done = db.entries.filter(e => ids.has(e.recurringId) && e.recurringDue >= from && e.recurringDue < to).length;
+  return { toPay, done, total: done + waiting, label: MONTHS_FULL[r.start.getMonth()] };
+}
+
+/* ---------------- Confirming ---------------- */
+
+/** The matching action for an account: a bill paid from cash is a cash expense, and so on. */
+function actionFor(action, acc) {
+  const kind = recurKind({ action }).id, cash = acc.kind === 'cash';
+  if (kind === 'expense') return cash ? 'spend' : action === 'spend' ? 'sendpay' : action;
+  if (kind === 'income' && action !== 'salary') return cash ? 'found' : 'otherin';
+  return action;
+}
+/** Whether what the item points at (category, committee, investment) still exists. */
+function targetExists(r) {
+  const need = actionById(r.action).needs;
+  if (need === 'category') return db.categories.some(c => c.id === r.categoryId);
+  if (need === 'committee') return db.committees.some(c => c.id === r.committeeId);
+  if (need === 'investment') return db.investments.some(i => i.id === r.investmentId);
+  return true;
+}
+const canPayAtOnce = r => !r.varies && targetExists(r) && openAccounts().some(a => a.id === r.accountId);
+
+function settle(r, { amount, accountId, date }) {
+  const act = actionById(actionFor(r.action, accById(accountId)));
+  const e = { id: uid(), type: act.type, action: act.id, amount, date, note: r.name, accountId,
+    createdAt: new Date().toISOString(), origin: 'recurring', recurringId: r.id, recurringDue: r.next };
+  if (act.source) e.source = act.source;
+  if (act.method) e.method = act.method;
+  if (act.needs) { const k = act.needs + 'Id'; e[k] = r[k]; }
+  db.entries.push(e);
+  moveOn(r);
+  return `${r.name}: ${money(amount)} recorded`;
+}
+function moveOn(r) { r.next = nextAfter(r, r.next); delete r.snooze; }
+
+/** Called when an entry is deleted: if it was the latest confirmation, the item becomes due again. */
+function undoSettled(e) {
+  const r = everyRecurring().find(x => x.id === e.recurringId);
+  if (r && e.recurringDue && nextAfter(r, e.recurringDue) === r.next) r.next = e.recurringDue;
+}
+/** Called when a deleted entry is restored: what it paid is no longer due. */
+function redoSettled(e) {
+  const r = everyRecurring().find(x => x.id === e.recurringId);
+  if (r && e.recurringDue === r.next) moveOn(r);
+}
+
+let lastPaidTap = 0;
+/** The "Paid" button on Home. */
+function payNow(id) {
+  const r = db.recurring.find(x => x.id === id); if (!r) return;
+  // The list moves up after a tap, so a double tap would confirm the next item too.
+  if (Date.now() - lastPaidTap < 700) return;
+  if (!canPayAtOnce(r)) { recurringConfirm(id); return; }
+  lastPaidTap = Date.now();
+  const msg = settle(r, { amount: r.amount, accountId: r.accountId, date: today() });
+  const saved = persist(); render();
+  toast(saved ? msg : 'Could not save: phone storage is full');
+}
+
+/* ---------------- Screens ---------------- */
+
+const recurRow = (r, sub, right, attrs = '') => `<li ${attrs}><div class="emoji">${esc(recurEmoji(r))}</div>
+  <div class="grow"><div class="title entry-name">${esc(r.name)}</div><div class="small muted">${sub}</div></div>${right}</li>`;
+const recurAmount = r => (r.varies ? 'About ' : '') + money(expectedAmount(r));
+
+/** Home: what to confirm now and what comes next. Empty until something recurring is set up. */
+function dueCard() {
+  const all = activeRecurring(); if (!all.length) return '';
+  const due = all.filter(isDue), next = all.find(r => !isDue(r));
+  const foot = `<div class="row between small due-foot"><span class="muted">${next ? `Next: ${esc(next.name)}, ${esc(shortDate(next.next))}` : 'Nothing else coming up'}</span>
+    <button class="btn small secondary" data-recurring>See all</button></div>`;
+  if (!due.length) return `<div class="card due-card calm">${foot}</div>`;
+  return `<div class="card due-card">
+    <div class="row between"><h2>Due now</h2><span class="small muted">${due.length} to confirm</span></div>
+    <ul class="list">${due.map(r => recurRow(r, dueText(r.next),
+      `<div class="right"><div class="amt">${recurAmount(r)}</div><button class="btn small" data-paid="${esc(r.id)}" aria-label="${esc(doneWord(r) + ': ' + r.name)}">${doneWord(r)}</button></div>`)).join('')}</ul>
+    ${foot}</div>`;
+}
+
+function recurringCard() {
+  const n = db.recurring.length;
+  return `<div class="card">
+    <h2>Recurring entries</h2>
+    <p class="small muted" style="margin-top:0">Set up bills, salary and committee installments once. The app reminds you when each is due and records it when you confirm.</p>
+    <button class="btn secondary" data-recurring>${n ? `See all (${n})` : '+ Set up recurring entries'}</button>
+  </div>`;
+}
+
+function recurringList(scroll = 0) {
+  const active = activeRecurring(), over = db.recurring.filter(r => timesLeft(r) <= 0);
+  const m = recurringMonth(), monthEnd = isoDate(periodRange('month', new Date()).end), monthStart = isoDate(periodRange('month', new Date()).start);
+  const status = r => {
+    const last = lastConfirmed(r), n = daysUntil(r.next);
+    if (r.next >= monthEnd && last && last.recurringDue >= monthStart) return doneWord(r).toLowerCase();
+    if (n < 0) return '<span class="bad">overdue</span>';
+    return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n < 14 ? `in ${n} days` : 'next ' + esc(shortDate(r.next));
+  };
+  const row = (r, st) => recurRow(r, `${scheduleText(r)} · ${st}`,
+    `<span class="amt ${recurOut(r) ? '' : 'good'}">${recurAmount(r)}</span><span class="muted">›</span>`, `class="tap" data-item="${esc(r.id)}"`);
+  openSheet(`
+    <div class="row between" style="margin-bottom:12px"><h3 style="margin:0">Recurring entries</h3><button class="btn small secondary" data-close aria-label="Close">✕</button></div>
+    ${db.recurring.length ? `<div class="stats">
+      ${stat(`Still to pay in ${esc(m.label)}`, money(m.toPay))}${stat('Already confirmed', `${m.done} of ${m.total}`)}
+    </div>
+    <ul class="list">${active.map(r => row(r, status(r))).join('')}${over.map(r => row(r, 'finished')).join('')}</ul>`
+      : '<div class="empty">Nothing here yet.<br>Add rent, bills, school fees, salary or a committee installment.</div>'}
+    <button class="btn" data-add style="margin-top:12px">+ Add recurring entry</button>
+    ${reminderNote()}`, s => {
+    s.scrollTop = scroll;
+    s.onclick = ev => {
+      const b = ev.target.closest('button,[data-item]'); if (!b) return;
+      if ('close' in b.dataset) { closeSheet(); return; }
+      if ('notify' in b.dataset) { allowReminders().then(ok => { if (ok) { if (s.querySelector('[data-notify]')) recurringList(s.scrollTop); toast('Phone notifications are on'); } else toast('Allow notifications for Expense Manager in Android settings'); }); return; }
+      const top = s.scrollTop;
+      sheetParent = () => recurringList(top);
+      if ('add' in b.dataset) recurringForm();
+      else recurringConfirm(b.dataset.item);
+    };
+  });
+}
+
+function recurringConfirm(id) {
+  const r = db.recurring.find(x => x.id === id); if (!r) return;
+  const accs = openAccounts(), kind = recurKind(r).id, last = lastConfirmed(r), out = recurOut(r);
+  const over = timesLeft(r) <= 0, ok = targetExists(r) && !over && accs.length;
+  let accountId = accs.some(a => a.id === r.accountId) ? r.accountId : defaultAccountId();
+  const word = doneWord(r);
+  openSheet(`
+    <div class="row between"><h3 style="margin:0">${esc(recurEmoji(r))} ${esc(r.name)}</h3><button type="button" class="btn small secondary" data-edititem>Edit</button></div>
+    <p class="small muted" style="margin:4px 0 12px">${over ? 'All installments are paid.' : `${dueText(r.next)} · ${esc(prettyDate(r.next))}`}</p>
+    ${ok ? `<form autocomplete="off">
+      <div class="field"><input class="amount-input" id="r-amount" inputmode="decimal" value="${esc(expectedAmount(r))}" aria-label="Amount in PKR"></div>
+      ${last ? `<p class="hint" style="text-align:center">Last time: ${money(last.amount)} on ${esc(shortDate(last.date))}</p>` : ''}
+      <div class="field"><label>${out ? 'Paid from' : 'Received in'}</label><div id="r-acc">${chipRow('accountId', accs, accountId)}</div></div>
+      <div class="field"><label for="r-date">${kind === 'income' ? 'Received on' : 'Paid on'}</label><input type="date" id="r-date" value="${today()}"></div>
+      <button class="btn" type="submit">Confirm ${word === 'Done' ? 'done' : word.toLowerCase()}</button>
+    </form>` : over ? '' : `<p class="hint bad">${accs.length ? 'What this was for has been deleted. Edit it to choose again.' : 'Add an account in Settings first.'}</p>`}
+    ${over ? '' : `<div class="btn-row">
+      ${isDue(r) ? '<button type="button" class="btn secondary" data-later>Remind me tomorrow</button>' : ''}
+      <button type="button" class="btn secondary" data-skip>Skip this ${r.every}</button>
+    </div>`}
+    <div class="btn-row"><button type="button" class="btn secondary" data-close>Close</button></div>`, s => {
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.set) { accountId = b.dataset.v; s.querySelector('#r-acc').innerHTML = chipRow('accountId', accs, accountId); }
+      else if ('close' in b.dataset) closeSheet();
+      else if ('edititem' in b.dataset) recurringForm(r);
+      else if ('later' in b.dataset) {
+        r.snooze = isoDate(addDays(new Date(), 1));
+        persist(); closeSheet(); render(); toast('I will remind you tomorrow');
+      } else if ('skip' in b.dataset) {
+        if (!confirm(`Skip "${r.name}" due ${shortDate(r.next)}? Nothing will be recorded.`)) return;
+        moveOn(r);
+        persist(); closeSheet(); render(); toast(`Skipped. Next: ${shortDate(r.next)}`);
+      }
+    };
+    s.onsubmit = ev => {
+      ev.preventDefault();
+      const amount = parseAmount(s.querySelector('#r-amount').value), date = s.querySelector('#r-date').value;
+      if (!amount) { toast('Enter a valid amount'); s.querySelector('#r-amount').focus(); return; }
+      if (!isValidDate(date)) { toast('Check the date'); return; }
+      const msg = settle(r, { amount, accountId, date });
+      const saved = persist(); closeSheet(); render();
+      toast(saved ? msg : 'Could not save: phone storage is full');
+    };
+  });
+}
+
+function recurringForm(existing) {
+  const now = new Date();
+  const st = existing ? { ...existing, amount: String(existing.amount) }
+    : { name: '', action: 'sendpay', amount: '', varies: false, accountId: defaultAccountId(), categoryId: db.categories[0].id,
+      every: 'month', day: now.getDate(), remind: 1 };
+  st.kind = recurKind(st).id;
+  st.weekday = st.every === 'week' ? st.day : now.getDay();
+  st.monthDay = String(st.every === 'week' ? now.getDate() : st.day);
+  st.month = st.month || now.getMonth() + 1;
+
+  /** The schedule as typed, or null when the day is not a real one. */
+  const schedule = () => {
+    if (st.every === 'week') return { every: 'week', day: Number(st.weekday) };
+    const day = /^\s*\d{1,2}\s*$/.test(st.monthDay) ? Number(st.monthDay) : 0;
+    const max = st.every === 'year' ? new Date(2024, st.month, 0).getDate() : 31; // 2024: allows 29 Feb
+    if (day < 1 || day > max) return null;
+    return st.every === 'year' ? { every: 'year', day, month: Number(st.month) } : { every: 'month', day };
+  };
+  // Editing keeps the current period, so an unpaid bill stays due and a paid one is not asked for twice.
+  const dueWith = sch => (existing && existing.every === sch.every ? occurrenceIn(sch, existing.next) : firstDue(sch, today()));
+  const hint = () => {
+    const sch = schedule();
+    if (!sch) return 'Enter a day that exists in this month.';
+    return `${existing ? 'Next' : 'First'} due ${prettyDate(dueWith(sch))}.${sch.every === 'month' && sch.day > 28 ? ' In shorter months, the last day.' : ''}`;
+  };
+
+  const draw = s => {
+    const accs = db.accounts.filter(a => !a.closed || a.id === st.accountId), acc = accById(st.accountId);
+    st.action = actionFor(st.action, acc);
+    if (!db.committees.some(c => c.id === st.committeeId)) st.committeeId = db.committees[0]?.id;
+    if (!db.investments.some(i => i.id === st.investmentId)) st.investmentId = db.investments[0]?.id;
+    let extra = '';
+    if (st.kind === 'expense') extra = `<div class="field"><label>Category</label>${chipRow('categoryId', db.categories, st.categoryId)}</div>`;
+    else if (st.kind === 'income') extra = `<div class="field"><label>Kind of income</label>${chipRow('action', [{ id: 'salary', name: 'Salary' }, { id: acc.kind === 'cash' ? 'found' : 'otherin', name: 'Other income' }], st.action)}</div>`;
+    else if (st.kind === 'committee') extra = db.committees.length
+      ? `<div class="field"><label>Committee</label>${chipRow('committeeId', db.committees, st.committeeId)}</div><p class="hint">Reminders stop after the last installment.</p>`
+      : '<p class="hint bad">Create the committee first on the Savings tab.</p>';
+    else extra = db.investments.length
+      ? `<div class="field"><label>Investment</label>${chipRow('investmentId', db.investments, st.investmentId)}</div>`
+      : '<p class="hint bad">Create the investment first on the Savings tab.</p>';
+    const seg = (field, items, cur) => `<div class="seg">${items.map(([v, label]) => `<button type="button" data-set="${field}" data-v="${v}" class="${String(cur) === String(v) ? 'active' : ''}">${label}</button>`).join('')}</div>`;
+    const dayInput = label => `<div class="field grow"><label for="r-day">${label}</label><input id="r-day" inputmode="numeric" maxlength="2" value="${esc(st.monthDay)}"></div>`;
+
+    s.innerHTML = `
+      <h3>${existing ? 'Edit recurring entry' : 'New recurring entry'}</h3>
+      <form autocomplete="off">
+      <div class="field"><label for="r-name">Name</label><input id="r-name" maxlength="60" value="${esc(st.name)}" placeholder="${{ expense: 'e.g. House rent', income: 'e.g. Salary', committee: 'e.g. Office committee', investment: 'e.g. Monthly mutual fund' }[st.kind]}"></div>
+      <div class="field"><label for="r-amount">${st.varies ? 'Usual amount' : 'Amount'}</label><input id="r-amount" inputmode="decimal" placeholder="Rs 0" value="${esc(st.amount)}"></div>
+      <div class="field">${seg('varies', [['', 'Same every time'], ['1', 'Changes each time']], st.varies ? '1' : '')}</div>
+      <div class="field"><label>Type</label>${chipRow('kind', RECUR_KINDS, st.kind)}</div>
+      ${extra}
+      <div class="field"><label>Repeats</label>${seg('every', [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], st.every)}</div>
+      ${st.every === 'week' ? `<div class="field"><label>Day of the week</label>${chipRow('weekday', [1, 2, 3, 4, 5, 6, 0].map(d => ({ id: String(d), name: DAYS[d] })), String(st.weekday))}</div>`
+        : st.every === 'month' ? dayInput('Day of the month')
+        : `<div class="row">${dayInput('Day')}<div class="field grow"><label for="r-month">Month</label><select id="r-month">${MONTHS_FULL.map((m, i) => `<option value="${i + 1}" ${i + 1 === Number(st.month) ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>`}
+      <p class="hint" id="r-first">${esc(hint())}</p>
+      <div class="field"><label>${st.kind === 'income' ? 'Received in' : 'Paid from'}</label>${chipRow('accountId', accs, st.accountId)}</div>
+      ${st.kind === 'expense' && acc.kind !== 'cash' ? `<div class="field"><label>Paid by</label>${chipRow('action', [{ id: 'sendpay', name: 'Bank transfer' }, { id: 'online', name: 'Online' }, { id: 'pos', name: 'Card' }], st.action)}</div>` : ''}
+      <div class="field"><label>Remind me</label>${chipRow('remind', RECUR_REMIND.map(([n, name]) => ({ id: String(n), name })), String(st.remind))}</div>
+      <button class="btn" type="submit">Save</button>
+      <div class="btn-row">
+        ${existing ? '<button type="button" class="btn danger" data-del>Delete</button>' : ''}
+        <button type="button" class="btn secondary" data-close>Cancel</button>
+      </div></form>`;
+  };
+  const capture = s => {
+    st.name = s.querySelector('#r-name').value;
+    st.amount = s.querySelector('#r-amount').value;
+    st.monthDay = s.querySelector('#r-day')?.value ?? st.monthDay;
+    st.month = Number(s.querySelector('#r-month')?.value) || st.month;
+  };
+
+  openSheet('', s => {
+    draw(s);
+    s.oninput = () => { capture(s); s.querySelector('#r-first').textContent = hint(); };
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      const { set, v } = b.dataset;
+      if (set) {
+        capture(s);
+        st[set] = set === 'varies' ? v === '1' : set === 'remind' ? Number(v) : v;
+        if (set === 'kind') st.action = RECUR_KINDS.find(k => k.id === v).actions[0];
+        // A committee's installment is already known.
+        if (st.kind === 'committee' && ['kind', 'committeeId'].includes(set)) {
+          const c = db.committees.find(x => x.id === st.committeeId) || db.committees[0];
+          if (c && c.installment && (set === 'committeeId' || !String(st.amount).trim())) st.amount = String(c.installment);
+        }
+        const top = s.scrollTop;
+        draw(s); s.scrollTop = top;
+      } else if ('del' in b.dataset) {
+        if (!confirm(`Stop and delete "${existing.name}"? Entries already recorded stay in your history. ${CAN_RESTORE}`)) return;
+        moveToTrash('recurring', existing);
+        persist(); closeSheet(); render(); toast('Moved to Recently deleted');
+      } else if ('close' in b.dataset) closeSheet();
+    };
+    s.onsubmit = ev => {
+      ev.preventDefault();
+      capture(s);
+      const amount = parseAmount(st.amount), sch = schedule(), need = actionById(st.action).needs;
+      const target = need && st[need + 'Id'];
+      if (need && !targetExists(st)) { toast(need === 'category' ? 'Choose a category' : `Create the ${need} first on the Savings tab`); return; }
+      const name = st.name.trim() || (need === 'committee' ? comById(target).name : need === 'investment' ? invById(target).name : '');
+      if (!name) { toast('Give it a name'); s.querySelector('#r-name').focus(); return; }
+      if (!amount) { toast('Enter a valid amount'); s.querySelector('#r-amount').focus(); return; }
+      if (!sch) { toast('Check the day'); s.querySelector('#r-day').focus(); return; }
+      const rec = { id: existing?.id || uid(), name, action: st.action, amount, varies: !!st.varies, accountId: st.accountId, ...sch,
+        remind: st.remind, next: dueWith(sch), createdAt: existing?.createdAt || new Date().toISOString() };
+      if (need) rec[need + 'Id'] = target;
+      if (existing?.snooze && rec.next === existing.next) rec.snooze = existing.snooze;
+      db.recurring = existing ? db.recurring.map(x => (x.id === existing.id ? rec : x)) : [...db.recurring, rec];
+      const saved = persist(); closeSheet(); render();
+      toast(saved ? `Saved. ${existing ? 'Next' : 'First'} due ${shortDate(rec.next)}` : 'Could not save: phone storage is full');
+      allowReminders();
+    };
+  });
+}
+
+/* ---------------- Phone notifications (Android app only) ----------------
+   Upcoming reminders are handed to Android each time something changes or the app
+   opens, so they arrive with the app closed. Amounts are left out because
+   notifications can show on a locked screen. */
+
+let remindersOn = null; // null until Android has been asked
+let sentPlan = '';      // the plan Android has now, to avoid setting the same one again
+let syncing = false, syncAgain = false;
+
+function reminderNote() {
+  if (!nativePlugin('LocalNotifications')) return NATIVE ? '' : '<p class="small muted">In the browser, reminders show on Home when you open the app. The Android app can also send phone notifications.</p>';
+  if (remindersOn === false) return '<p class="small muted" style="margin-bottom:6px">Phone notifications are off, so reminders only show on Home.</p><button class="btn secondary" data-notify>Turn on notifications</button>';
+  return `<p class="small muted">Phone notifications arrive around ${REMIND_HOUR} am.</p>`;
+}
+
+/** Reminders to set from `now` on: the next few for each item, soonest first. */
+function reminderPlan(now = new Date()) {
+  const at = date => { const d = parseDate(date); d.setHours(REMIND_HOUR); return d; };
+  const plan = [];
+  for (const r of activeRecurring()) {
+    const n = Math.min(r.every === 'week' ? 6 : 3, timesLeft(r));
+    for (let due = r.next, i = 0; i < n; due = nextAfter(r, due), i++) {
+      let day = i ? dayBefore(due, r.remind) : showsFrom(r);
+      if (at(day) <= now && day < due) day = due; // too late for the early reminder: remind on the day itself
+      if (at(day) <= now) continue;
+      const left = Math.round((parseDate(due) - parseDate(day)) / 86400000);
+      const when = left < 0 ? `was due ${shortDate(due)}` : left === 0 ? 'is due today' : left === 1 ? 'is due tomorrow' : `is due in ${left} days`;
+      plan.push({ at: at(day), title: `${r.name} ${when}`, body: 'Open Expense Manager to confirm it.' });
+    }
+  }
+  return plan.sort((a, b) => a.at - b.at).slice(0, 60);
+}
+
+async function syncReminders() {
+  const p = nativePlugin('LocalNotifications'); if (!p) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    remindersOn = (await p.checkPermissions()).display === 'granted';
+    const plan = remindersOn ? reminderPlan() : [], key = JSON.stringify(plan);
+    if (remindersOn && key !== sentPlan) {
+      sentPlan = '';
+      await p.cancelAll();
+      if (plan.length) {
+        await p.createChannel({ id: 'due', name: 'Due reminders', description: 'Bills and other recurring entries', importance: 4 });
+        // Not exact to the minute, which would need a special Android permission.
+        await p.schedule({ notifications: plan.map((x, i) => ({ id: i + 1, title: x.title, body: x.body, channelId: 'due', isExactNotification: false, schedule: { at: x.at, allowWhileIdle: true } })) });
+      }
+      sentPlan = key;
+    }
+  } catch (e) { console.warn('Could not set reminders', e); }
+  syncing = false;
+  if (syncAgain) { syncAgain = false; await syncReminders(); }
+}
+
+/** Asks Android for permission to notify, if needed. Resolves to whether it is given. */
+async function allowReminders() {
+  const p = nativePlugin('LocalNotifications'); if (!p) return false;
+  try {
+    if ((await p.checkPermissions()).display !== 'granted') await p.requestPermissions();
+  } catch (e) { console.warn('Could not ask for notifications', e); }
+  await syncReminders();
+  return remindersOn === true;
+}
+
+document.addEventListener('datasaved', syncReminders);

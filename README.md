@@ -9,6 +9,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Every entry starts with the account: money in (salary, transfer received, lent money returned, committee payout, other) or money out (ATM withdrawal to cash, POS or online purchase, transfer payment, lending, committee installment, investment, move to own account)
 - Saved each month = income − spending, split into what stayed in accounts, committees, lending and investments
 - Lending ledger per person with write-off; committees with installments, payout turn and what is still owed
+- Recurring entries (rent, bills, salary, committee installments, investments): set up once, confirmed when due, with phone notifications in the Android app
 - Weekly / monthly / yearly reports by category, payment method and account
 - Investments with manually updated values, marked Growing / Stagnant / Losing
 - Monthly account statement by email (optional, see below)
