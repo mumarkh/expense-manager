@@ -464,3 +464,10 @@ li.tap:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; bor
 
 /* Investments: the rate they are judged against */
 .compare-rate { display: flex; align-items: center; gap: 10px; background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: .9rem; }
+
+/* Search */
+.ic-search { --ic: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'%2F%3E%3Cpath d='M20 20l-4-4'%2F%3E%3C%2Fsvg%3E"); }
+.search-open, .search-box { width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 14px; margin-bottom: 10px; }
+.search-open { display: flex; align-items: center; gap: 10px; color: var(--muted); text-align: left; }
+.search-chips { margin-bottom: 10px; }
+.search-chips .chip { min-height: 48px; }

@@ -853,6 +853,7 @@ function spendingCompareCard(kind, c) {
 // Balances start hidden on every launch; one eye in the top bar shows or hides them all.
 const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, reportView: 'spending', reportOpen: null, historyAnchor: new Date(), historyAcc: 'all',
   showAmounts: false, hasSecrets: false, banksOpen: false,
+  search: null, // what is searched for on the History tab, or null
   settingsPage: null }; // a key of SETTINGS_PAGES, or null for the list
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
 const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'What you own today', settings: 'Your money, data and app' };
@@ -870,10 +871,12 @@ const secretText = v => { ui.hasSecrets = true; return ui.showAmounts ? money(v)
 function toggleAmounts(show = !ui.showAmounts) { ui.showAmounts = show; render(); }
 
 function renderTopbar() {
-  const inPage = ui.tab === 'settings' && ui.settingsPage;
-  $('#back').hidden = !inPage; $('.topbar-logo').hidden = !!inPage;
-  $('#title').textContent = ui.tab === 'home' ? greeting() : inPage ? SETTINGS_PAGES[ui.settingsPage].title : TITLES[ui.tab];
-  $('#subtitle').textContent = inPage ? 'Settings' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
+  const inPage = ui.tab === 'settings' && ui.settingsPage, searching = ui.tab === 'history' && ui.search;
+  const back = inPage || searching;
+  $('#back').hidden = !back; $('.topbar-logo').hidden = !!back;
+  $('#back').setAttribute('aria-label', searching ? 'Back to History' : 'Back to Settings');
+  $('#title').textContent = ui.tab === 'home' ? greeting() : inPage ? SETTINGS_PAGES[ui.settingsPage].title : searching ? 'Search' : TITLES[ui.tab];
+  $('#subtitle').textContent = inPage ? 'Settings' : searching ? 'Every month in one list' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
   const eye = $('#eye-all');
   eye.hidden = !ui.hasSecrets;
   eye.innerHTML = ui.showAmounts ? ICON.eyeOff : ICON.eye;
@@ -1023,6 +1026,7 @@ const VIEWS = {
   },
 
   history() {
+    if (ui.search) return searchView();
     const r = periodRange('month', ui.historyAnchor);
     const acc = ui.historyAcc;
     const st = statement(r, acc);
@@ -1037,6 +1041,7 @@ const VIEWS = {
         <ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul>`;
     };
     return `
+      ${searchRow()}
       <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}" aria-pressed="${a.id === acc}">${esc(a.emoji)} ${esc(a.name)}</button>`).join('')}</div>
       <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month" ${hasLater(r) ? '' : 'disabled'}>›</button></div>
       <div class="card statement">
@@ -1171,8 +1176,8 @@ function openSettingsPage(page) {
 function closeSettingsPage() { ui.settingsPage = null; render(); window.scrollTo(0, 0); }
 /** Shows a tab from its top, leaving any settings page. */
 function showTab(tab) {
-  if (ui.settingsPage) {
-    ui.settingsPage = null;
+  if (ui.settingsPage || ui.search) {
+    ui.settingsPage = ui.search = null;
     if (history.state && history.state.page) { ownBackPending = true; history.back(); }
   }
   ui.tab = tab; render(); window.scrollTo(0, 0);
@@ -1320,10 +1325,11 @@ window.addEventListener('popstate', () => {
   if (ownBackPending) {
     // Our own history.back() after closing a sheet or settings page in code. If another opened meanwhile, give it an entry.
     ownBackPending = false;
-    if (ui.settingsPage && !(history.state && history.state.page)) history.pushState({ page: true }, '');
+    if ((ui.settingsPage || ui.search) && !(history.state && history.state.page)) history.pushState({ page: true }, '');
     if (!$('#sheet').hidden) history.pushState({ sheet: true }, '');
   } else if (!$('#sheet').hidden) askCloseSheet(true);
   else if (ui.settingsPage) closeSettingsPage();
+  else if (ui.search) { ui.search = null; render(); window.scrollTo(0, 0); }
 });
 
 /* ----- Spending list behind a category, payment method or account ----- */
@@ -2202,7 +2208,7 @@ document.querySelector('.tabs').addEventListener('click', ev => {
 $('#fab').addEventListener('click', () => entryForm(null));
 $('#eye-all').addEventListener('click', () => toggleAmounts());
 $('#back').innerHTML = ICON.chevron;
-$('#back').addEventListener('click', () => showTab('settings'));
+$('#back').addEventListener('click', () => showTab(ui.tab));
 $('#close-app').innerHTML = ICON.close;
 // Hide every amount again when the app goes to the background.
 document.addEventListener('visibilitychange', () => { if (document.hidden && ui.showAmounts) toggleAmounts(false); });
@@ -2254,6 +2260,10 @@ const VIEW_ACTIONS = {
   recurring: () => recurringList(),
   budgets: () => budgetForm(),
   comparerate: () => compareRateForm(),
+  search: () => openSearch(),
+  searchfilter: () => filterSheet(),
+  searchmore: () => { ui.search.shown += SEARCH_PAGE; render(); },
+  unfilter: v => clearFilter(v),
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
@@ -2274,6 +2284,7 @@ $('#view').addEventListener('click', ev => {
   if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
+$('#view').addEventListener('input', ev => { if (ev.target.id === 'search-q') searchTyped(ev.target.value); });
 $('#view').addEventListener('change', ev => {
   if (ev.target.id === 'import-file' && ev.target.files[0]) { importBackup(ev.target.files[0]); ev.target.value = ''; }
 });
@@ -2354,7 +2365,7 @@ const appPlugin = nativePlugin('App');
 if (appPlugin) {
   appPlugin.addListener('backButton', () => {
     if (!$('#sheet').hidden) askCloseSheet();
-    else if (ui.settingsPage) showTab('settings');
+    else if (ui.settingsPage || ui.search) showTab(ui.tab);
     else if (ui.tab !== 'home') showTab('home');
     else appPlugin.exitApp();
   });
