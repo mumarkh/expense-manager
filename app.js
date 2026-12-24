@@ -451,6 +451,8 @@ function sanitize(d, out) {
   };
   if (st.welcomeSeen === true) out.settings.welcomeSeen = true;
   for (const k of LATER_SETTINGS) if (st[k] != null) out.settings[k] = plainCopy(st[k]);
+  const compareRate = numIn(st.compareRate, 0, 100, null);
+  if (compareRate !== null) out.settings.compareRate = round2(compareRate); else delete out.settings.compareRate;
   const theme = cleanTheme(st.theme);
   if (theme) out.settings.theme = theme;
   out.updatedAt = stamp(d.updatedAt) || out.updatedAt;
@@ -605,20 +607,12 @@ function committeeSummary(c) {
   return { paid, received, paidCount, left, total, net, payoutMonth, status, cls, entries: mine };
 }
 
+/** An investment today (see returns.js), and how its value changed at the last update. */
 function investmentSummary(inv) {
-  const mine = db.entries.filter(e => e.investmentId === inv.id);
-  const invested = byType(mine, 'invest') - byType(mine, 'divest');
-  const vals = db.valuations.filter(v => v.investmentId === inv.id).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
-  const latest = vals[vals.length - 1], prev = vals[vals.length - 2];
-  const current = latest ? latest.value : invested;
-  const gain = current - invested;
-  const ret = invested > 0 ? (gain / invested) * 100 : 0;
-  let status = 'new';
-  if (latest && invested > 0) status = ret > 1 ? 'growing' : ret < -1 ? 'losing' : 'stagnant';
-  const lastChange = latest && prev && prev.value > 0 ? ((latest.value - prev.value) / prev.value) * 100 : null;
-  return { invested, current, gain, ret, status, lastChange, vals, entries: mine };
+  const s = investmentState(inv), prev = s.vals[s.vals.length - 2];
+  return { ...s, lastChange: prev && prev.value > 0 ? ((s.latest.value - prev.value) / prev.value) * 100 : null };
 }
-const STATUS_LABEL = { growing: 'Growing', stagnant: 'Stagnant', losing: 'Losing', new: 'No value yet' };
+const STATUS_LABEL = { growing: 'Growing', stagnant: 'Stagnant', losing: 'Losing', early: 'Too early', new: 'No value yet' };
 
 const lendingOutstanding = () => sum(db.people, p => personSummary(p).outstanding);
 const committeesNet = () => sum(db.committees, c => committeeSummary(c).net);
@@ -1073,10 +1067,10 @@ const VIEWS = {
     const lend = lendingOutstanding(), com = committeesNet(), inv = investmentsValue(), acc = totalInAccounts();
     const parts = [['Accounts', acc, 'acc'], ['Investments', inv, 'inv'], [com < 0 ? 'Committees, still to pay' : 'Committees', com, 'com'], ['Lent out', lend, 'lend']];
     const people = db.people.map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
-    const section = (title, add, rows, none) => `
+    const section = (title, add, rows, none, after = '') => `
       <div class="card section">
         <div class="card-top"><h2>${title}</h2>${add}</div>
-        ${rows.length ? `<ul class="list">${rows.join('')}</ul>` : `<div class="empty">${none}</div>`}
+        ${rows.length ? `<ul class="list">${rows.join('')}</ul>` : `<div class="empty">${none}</div>`}${after}
       </div>`;
     const row = (attr, emoji, name, sub, right) => `
           <li class="tap" ${attr}><div class="emoji">${emoji}</div>
@@ -1094,9 +1088,9 @@ const VIEWS = {
         : row('data-savedmonth', '🌱', `Saved in ${esc(MONTHS_FULL[month.start.getMonth()])}`, f.income > 0 ? `${Math.round((f.saved / f.income) * 100)}% of income` : 'No income recorded yet', `<span class="amt">${money(f.saved)}</span>`)}</ul></div>
       ${section('Investments', '<button class="link-btn" data-newinv>+ Add</button>', db.investments.map(i => {
         const s = investmentSummary(i);
-        return row(`data-inv="${esc(i.id)}"`, '📈', esc(i.name), `Put in ${secretText(s.invested)}`,
-          `${secret(s.current)}<div><span class="badge ${s.status}">${STATUS_LABEL[s.status]}${s.status !== 'new' && s.invested ? ' ' + pct(s.ret) : ''}</span></div>`);
-      }), 'No investments yet.')}
+        return row(`data-inv="${esc(i.id)}"`, '📈', esc(i.name), returnText(s),
+          `${secret(s.current)}<div><span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span></div>`);
+      }), 'No investments yet.', db.investments.length ? compareRateRow() : '')}
       ${section('Committees', '<button class="link-btn" data-newcom>+ Add</button>', db.committees.map(c => {
         const s = committeeSummary(c);
         return row(`data-com="${esc(c.id)}"`, '🗓️', esc(c.name), `${s.paidCount} of ${esc(c.months)} paid · ${s.received > 0 ? (s.net < -0.5 ? 'payout received, you still owe' : s.left ? 'payout received' : 'completed') : `payout ${s.payoutMonth ? esc(monthLabel(s.payoutMonth)) : 'turn ' + esc(c.payoutTurn)}`}`, secret(s.net));
@@ -1963,7 +1957,7 @@ function investmentDetail(id, scroll = 0) {
   openSheet(`
     ${sheetHead(esc(inv.name), '<button type="button" class="link-btn" data-editinv>Edit</button>')}
     ${leadFigure('Worth now', money(s.current), null, `Put in ${money(s.invested)} · ${esc(inv.kind)}`)}
-    ${factRow(s.gain < 0 ? 'Loss' : 'Gain', `<span class="${s.gain > 0 ? 'good' : s.gain < 0 ? 'bad' : ''}">${money(Math.abs(s.gain))}${s.status !== 'new' ? ` (${pct(s.ret)})` : ''}</span>`, `<span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span>${s.lastChange !== null ? ` ${pct(s.lastChange)} since last update` : ''}`)}
+    ${returnStats(s)}
     <form id="val-form">
       <div class="row value-row">
         <div class="field grow"><label for="v-amt">What is it worth now?</label><input id="v-amt" data-money inputmode="decimal" placeholder="Rs 0"></div>
@@ -2259,6 +2253,7 @@ const VIEW_ACTIONS = {
   theme: () => themeForm(),
   recurring: () => recurringList(),
   budgets: () => budgetForm(),
+  comparerate: () => compareRateForm(),
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),

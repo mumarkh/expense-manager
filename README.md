@@ -16,6 +16,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Monthly account statement by email (optional, see below)
 - App themes: gradient colours (eight ready-made, or your own pair) with an optional pattern, in light and dark
 - Monthly budgets and a savings target: what can still be spent, and a warning before a category goes over (`budgets.js`)
+- Return per year for each investment, judged against a savings rate you choose (`returns.js`)
 - JSON backup: save to the device, share a copy, restore after seeing what is in the file, and a reminder after 30 days without a backup (`backup.js`)
 - *Recently deleted* in Settings: deleted items can be restored for 30 days. *Delete all data* asks you to type DELETE and keeps a full copy there first
 
