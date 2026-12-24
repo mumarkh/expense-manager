@@ -396,6 +396,10 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .toast[hidden] { display: none; }
 .toast button { border: 0; background: none; min-height: 48px; padding: 0 12px; font-weight: 700; text-decoration: underline; }
 
+/* Something to notice inside a card or form */
+.callout { background: var(--bg); border-left: 4px solid var(--warn); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.warn-card { border-color: var(--warn); }
+
 /* Home: one card for the month */
 .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px 0 2px; }
 .card-top h2 { margin: 0; }
