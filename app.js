@@ -1034,7 +1034,8 @@ const VIEWS = {
           : '<div class="empty">No expenses in this period.</div>'}
       </div>
       ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [esc(METHOD_LABEL[m] || m), v, 'method:' + m]))}</div>
-      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v, 'acc:' + (id ?? '')]))}</div>` : ''}`;
+      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v, 'acc:' + (id ?? '')]))}</div>` : ''}
+      ${k === 'month' ? reportPdfButton(r) : ''}`;
   },
 
   invest() {
@@ -2261,6 +2262,7 @@ const VIEW_ACTIONS = {
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
+  reportpdf: v => exportReport(v),
   export: () => saveBackupFlow(),
   share: () => shareBackup(),
   backuplater: () => backupLater(),
