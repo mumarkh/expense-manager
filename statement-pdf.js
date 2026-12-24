@@ -107,12 +107,37 @@ function statementPdf(l) {
     y += height;
   }
 
+  /** A section shown as blocks: name, amount and share, four to a row. */
+  function drawBlocks(x) {
+    const gap = 4, w = (W - 2 * M - 3 * gap) / 4;
+    const rows = blockRows(x.blocks).map(blocks => {
+      const names = blocks.map(b => (b ? wrap(b.label, 8.5, false, w - 2 * PAD) : []));
+      return { blocks, names, height: Math.max(...names.map(t => t.length)) * 10 + 32 };
+    });
+    if (y + 19 + rows[0].height > BOTTOM) newPage();
+    sectionHead(x, [], false);
+    for (const { blocks, names, height } of rows) {
+      if (y + height > BOTTOM) { newPage(); sectionHead(x, [], true); }
+      blocks.forEach((b, i) => {
+        if (!b) return;
+        const left = M + i * (w + gap), back = color(b.dark ? 'brand' : 'soft'), small = color(b.dark ? 'onDark' : 'muted');
+        fill(left, y, w, height, back);
+        names[i].forEach((t, k) => text(t, left + PAD, y + 12 + k * 10, { size: 8.5, col: small, back }));
+        const base = y + 12 + names[i].length * 10;
+        text(b.value, left + PAD, base + 3, { size: 11.5, bold: true, col: b.dark ? '#ffffff' : color() });
+        text(b.sub, left + PAD, base + 14, { size: 8.5, col: small });
+      });
+      y += height + gap;
+    }
+    y -= gap;
+  }
+
   function sectionHead(x, cols, continued) {
     const name = wrap(x.title, 12, true, 340)[0];
     text(name + (continued ? ' (continued)' : ''), M + PAD, y + 12, { size: 12, bold: true, col: color('brand') });
     if (!continued) text(x.note, W - M - PAD, y + 12, { size: 8.5, col: color('muted'), right: true });
     y += 19;
-    if (!x.cols.some(c => c.label)) return;
+    if (!cols.some(c => c.label)) return;
     for (const c of cols) text(c.label, c.right ? c.x + c.width - PAD : c.x + PAD, y + 10, { size: 8.5, bold: true, col: color('muted'), right: c.right });
     fill(M, y + 15, W - 2 * M, 1.5, color('brand'));
     y += 17;
@@ -128,6 +153,7 @@ function statementPdf(l) {
   y += 42;
 
   for (const x of l.sections) {
+    if (x.blocks) { y += 22; drawBlocks(x); continue; }
     let at = M;
     const cols = x.cols.map(c => { const w = c.w * (W - 2 * M), col = { ...c, x: at, width: w }; at += w; return col; });
     const rows = x.rows.map(r => measureRow(r, cols));
