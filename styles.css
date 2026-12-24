@@ -487,3 +487,6 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
 .switch::after { content: ""; position: absolute; left: 7px; top: 12px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .switch[aria-checked="true"]::before { background: var(--fill); }
 .switch[aria-checked="true"]::after { transform: translateX(22px); }
+
+/* Zakat helper */
+.z-gold { width: 160px; min-height: 48px; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }

@@ -9,7 +9,7 @@ after(teardown);
 const future = () => baseData({
   accounts: [{ id: 'hbl', name: 'HBL', kind: 'bank', emoji: '🏦', opening: 100000, card: { limit: 5000, billDay: 5, payDay: 20, remind: 3 } }],
   entries: [entry('expense', 100, '2026-01-02', { accountId: 'hbl', categoryId: 'home' }), entry('future_kind', 700, '2026-01-03', { accountId: 'hbl', personId: 'p', note: 'keep me' })],
-  zakat: { due: '2026-03-01', gold: true, nested: { ok: 1 } },
+  budgets: { target: 5, limits: [] },
 });
 const saved = page => page.evaluate(key => { persist(); return JSON.parse(localStorage.getItem(key)); }, STORE_KEY);
 
@@ -19,7 +19,7 @@ test('data of a feature this version does not have is kept, does not count, and 
   const d = await saved(page);
   assert.equal(d.entries.length, 1);
   assert.equal(d.laterEntries[0].note, 'keep me');
-  assert.deepEqual(d.zakat, { due: '2026-03-01', gold: true, nested: { ok: 1 } });
+  assert.deepEqual(d.budgets, { target: 5, limits: [] });
   assert.deepEqual(d.accounts[0].card, { limit: 5000, billDay: 5, payDay: 20, remind: 3 });
   await context.close();
 
@@ -33,15 +33,16 @@ test('data of a feature this version does not have is kept, does not count, and 
 
 test('kept data is cleaned: no odd names, code or endless size', async () => {
   const { page, context, errors } = await openApp(baseData());
-  const text = JSON.stringify(baseData({ zakat: { a: 'x'.repeat(5000), b: Array(20000).fill(1), 'bad key<': 1 }, unknownPart: { a: 1 }, entries: [entry('future_kind', -5, '2026-01-01'), entry('Bad Kind', 5, '2026-01-01'), entry('future_kind', 5, '2026-01-01')] }))
-    .replace('"zakat":{', '"zakat":{"__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":1}},');
+  const text = JSON.stringify(baseData({ unknownPart: { a: 1 }, entries: [entry('future_kind', -5, '2026-01-01'), entry('Bad Kind', 5, '2026-01-01'), entry('future_kind', 5, '2026-01-01', { a: 'x'.repeat(5000), b: Array(20000).fill(1), 'bad key<': 1 })] }))
+    .replace(/"a":"x/, '"__proto__":{"polluted":1},"constructor":{"prototype":{"polluted":1}},"a":"x');
   await importFile(page, text);
   const d = await saved(page);
-  assert.equal(d.zakat.a.length, 200);
-  assert.ok(d.zakat.b.length <= 5000);
-  assert.deepEqual(Object.keys(d.zakat), ['a', 'b']);
   assert.equal(d.unknownPart, undefined);
   assert.equal(d.laterEntries.length, 1);
+  const [e] = d.laterEntries;
+  assert.equal(e.a.length, 200);
+  assert.ok(e.b.length <= 5000);
+  assert.deepEqual(Object.keys(e), ['id', 'type', 'amount', 'date', 'note', 'createdAt', 'a', 'b']);
   assert.equal(await page.evaluate(() => ({}).polluted), undefined);
   assert.deepEqual(errors, []);
   await context.close();
