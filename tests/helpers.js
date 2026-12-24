@@ -1,4 +1,5 @@
 'use strict';
+const assert = require('node:assert/strict');
 // Shared setup: serves the app folder over HTTP and opens it in headless Chromium.
 const http = require('node:http');
 const fs = require('node:fs');
@@ -115,4 +116,23 @@ async function importFile(page, content, { confirm = true } = {}) {
   if (confirm && await page.isVisible('#sheet [data-dorestore]')) await page.click('#sheet [data-dorestore]');
 }
 
-module.exports = { setup, teardown, openApp, openNewEntry, pickAction, baseData, entry, openSettings, importFile, STORE_KEY };
+/** The rules every screen follows: no text under 12 pixels, everything tapped at least 44 high, no sideways scrolling. */
+async function checkScreen(page, root, where = root) {
+  const bad = await page.evaluate(sel => {
+    // Phones differ in how tall their font is, so heights must not depend on it.
+    const tight = new CSSStyleSheet(); tight.replaceSync('* { line-height: 1 !important; }'); document.adoptedStyleSheets = [tight];
+    const out = [], el = document.querySelector(sel), seen = x => x.getClientRects().length > 0;
+    for (const x of el.querySelectorAll('*')) {
+      if (!seen(x)) continue;
+      const h = Math.round(x.getBoundingClientRect().height), text = x.textContent.trim().slice(0, 30);
+      if ([...x.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(x).fontSize) < 12) out.push('small text: ' + text);
+      if (x.matches('button:not(.swatch):not(.icon-opt), li[role=button]') && h < 44) out.push(`low (${h}): ${text}`);
+    }
+    if (el.scrollWidth > el.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
+    document.adoptedStyleSheets = [];
+    return [...new Set(out)];
+  }, root);
+  assert.deepEqual(bad, [], where);
+}
+
+module.exports = { checkScreen, setup, teardown, openApp, openNewEntry, pickAction, baseData, entry, openSettings, importFile, STORE_KEY };

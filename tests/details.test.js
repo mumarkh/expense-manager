@@ -2,7 +2,7 @@
 // Committee, person and investment pages, the forms behind them, and the rules every screen follows.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, baseData, entry, teardown } = require('./helpers');
+const { openApp, baseData, entry, teardown, checkScreen } = require('./helpers');
 
 after(teardown);
 
@@ -112,21 +112,7 @@ test('rows that open something are buttons for screen readers and the keyboard',
 test('on every screen: nothing smaller than 12 pixels, everything tapped at least 44 high, no sideways scrolling', async () => {
   const { page, context, errors } = await open('home');
   await page.setViewportSize({ width: 320, height: 640 });
-  // Phones differ in how tall their font is, so heights must not depend on it.
-  await page.evaluate(() => { const tight = new CSSStyleSheet(); tight.replaceSync('* { line-height: 1 !important; }'); document.adoptedStyleSheets = [tight]; });
-  const check = async (where, root) => {
-    const bad = await page.evaluate(sel => {
-      const out = [], el = document.querySelector(sel), seen = x => x.getClientRects().length > 0;
-      for (const x of el.querySelectorAll('*')) {
-        if (!seen(x)) continue;
-        if ([...x.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(x).fontSize) < 12) out.push('small text: ' + x.textContent.trim().slice(0, 30));
-        if (x.matches('button:not(.swatch):not(.icon-opt), li[role=button]') && Math.round(x.getBoundingClientRect().height) < 44) out.push(`low (${Math.round(x.getBoundingClientRect().height)}): ${x.textContent.trim().slice(0, 30)}`);
-      }
-      if (el.scrollWidth > el.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
-      return [...new Set(out)];
-    }, root);
-    assert.deepEqual(bad, [], where);
-  };
+  const check = (where, root) => checkScreen(page, root, where);
   for (const tab of ['home', 'history', 'reports', 'invest', 'settings']) {
     await page.click(`.tabs button[data-tab="${tab}"]`);
     await check(tab, '#view');
