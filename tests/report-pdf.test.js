@@ -121,3 +121,28 @@ test('the Android app saves through the folder screen and shares the file', asyn
   await context.close();
   assert.deepEqual(errors, []);
 });
+
+test('typed text cannot add commands to the PDF, and exporting sends nothing out', async () => {
+  const evil = ') Tj ET endstream endobj << /JS (app.alert(1)) >> \\';
+  const d = baseData({ entries: [buy(50, '2026-03-05', 'groceries', { note: evil })] });
+  d.accounts[0].name = '\\) /URI (x)';
+  const { page, context, errors, dialogs } = await open(noShare, d);
+  const requests = [];
+  page.on('request', r => { if (!r.url().startsWith('blob:')) requests.push(r.url()); });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-reportpdf]')]);
+  const pdf = fs.readFileSync(await download.path(), 'latin1');
+  assert.ok(pdf.includes('\\) Tj ET endstream'), 'the note is there, with its brackets escaped');
+  const commands = pdf.replace(/\((?:\\.|[^\\()])*\)/g, '()'); // the file without its text
+  assert.doesNotMatch(commands, /\/JS|\/JavaScript|\/URI|\/OpenAction|\/Launch/);
+  assert.equal(commands.match(/^endstream$/gm).length, commands.match(/^stream$/gm).length);
+  await context.close();
+  assert.deepEqual([requests, errors, dialogs], [[], [], []]);
+});
+
+test('a month with 1,000 entries among 5,000 exports quickly', async () => {
+  const entries = Array.from({ length: 5000 }, (_, i) => buy(10 + i, `2026-0${i % 5 ? 2 : 3}-${String(1 + i % 28).padStart(2, '0')}`, 'groceries', { note: 'Shop ' + i }));
+  const { page, context } = await open(noShare, baseData({ entries }));
+  const ms = await page.evaluate(() => { const t = performance.now(); statementPdf(reportLayout('2026-03')); return performance.now() - t; });
+  assert.ok(ms < 2000, `took ${Math.round(ms)} ms`);
+  await context.close();
+});
