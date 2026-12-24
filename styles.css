@@ -7,8 +7,8 @@
   --brand: #1f6f5c;
   --brand-soft: #e3f1ec;
   --danger: #c93a3a;
-  --good: #1d8a4e;
-  --warn: #b7791f;
+  --good: #166c3d;
+  --warn: #8f5b10;
   --before: #a9b6b0;
   --banner: linear-gradient(135deg, #1f6f5c 0%, #2a8f74 60%, #34a383 100%);
   --banner-shadow: rgba(31,111,92,.28);
@@ -155,8 +155,8 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .btn-row .btn { flex: 1; }
 
 .badge { display: inline-block; font-size: .75rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
-.badge.growing { background: rgba(29,138,78,.15); color: var(--good); }
-.badge.stagnant { background: rgba(183,121,31,.15); color: var(--warn); }
+.badge.growing { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+.badge.stagnant { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
 .badge.losing { background: rgba(201,58,58,.15); color: var(--danger); }
 .badge.new { background: var(--bg); color: var(--muted); }
 

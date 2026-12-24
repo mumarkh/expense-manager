@@ -104,3 +104,14 @@ test('text stays readable in every theme and in every pair of own colours', asyn
     assert.deepEqual(low, []);
   } finally { await context.close(); }
 });
+
+test('green and amber text is readable on a card in light and dark', async () => {
+  const lum = c => { const v = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const { page, context } = await openApp(baseData());
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    const [card, good, warn] = await page.evaluate(() => ['--card', '--good', '--warn'].map(n => { const d = document.createElement('i'); d.style.color = `var(${n})`; document.body.append(d); const c = getComputedStyle(d).color.match(/\d+/g).map(Number); d.remove(); return c; }));
+    for (const c of [good, warn]) { const [a, b] = [lum(card), lum(c)].sort((x, y) => y - x); assert.ok((a + 0.05) / (b + 0.05) >= 5, `${colorScheme} ${c}`); }
+  }
+  await context.close();
+});
