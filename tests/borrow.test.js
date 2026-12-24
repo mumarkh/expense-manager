@@ -25,6 +25,7 @@ test('borrowed money is not income, paying back is not spending, and what is owe
 
 test('a loan is entered with a new person and a date, shows when due, and is paid back from there', async () => {
   const { page, context, errors } = await openApp(baseData(), at);
+  await page.evaluate(() => toggleAmounts(true));
   await openNewEntry(page);
   await page.fill('#f-amount', '50000');
   await pickAction(page, 'borrow');
@@ -57,6 +58,7 @@ test('the oldest loan is covered first when working out the pay-back date', asyn
 
 test('one person can owe you and be owed, each side on its own, and deletes can be undone', async () => {
   const { page, context, errors } = await openApp(baseData({ ...ali, entries: [entry('lend', 500, '2026-12-01', { personId: 'p', accountId: 'hbl', action: 'lend' }), loan('borrow', 900, '2026-12-02'), loan('forgiven', 100, '2026-12-03')] }), at);
+  await page.evaluate(() => toggleAmounts(true));
   await page.click('.tabs button[data-tab="invest"]');
   await page.click('[data-person]');
   assert.doesNotMatch(await page.innerText('#sheet'), /Borrowed/);

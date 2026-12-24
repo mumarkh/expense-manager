@@ -51,13 +51,13 @@ function cardDetail(id, scroll = 0) {
   const b = cardBill(a), owed = cardOwed(a), { limit } = a.card, free = limit - owed, n = daysUntil(b.payBy);
   const used = limit ? Math.max(0, Math.min(1, owed / limit)) : 0;
   const when = n < 0 ? 'late' : n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`;
-  openSheet(`${sheetHead(`${esc(a.emoji)} ${esc(a.name)}`, '<button type="button" class="link-btn" data-editcard>Edit</button>')}
-    ${leadFigure(owed < -0.5 ? 'Paid more than you owe' : 'You owe', money(Math.abs(owed)), limit ? used : null,
-    !limit ? '' : free < 0 ? `<span class="bad">${money(-free)} over your ${money(limit)} limit</span>` : `${money(free)} of your ${money(limit)} limit is free`)}
-    ${factRow(`Last bill, ${esc(shortDate(b.date))}`, money(b.amount), b.left > 0.5 && b.left < b.amount - 0.5 ? `${money(b.left)} left` : '')}
+  openSheet(`${sheetHead(`${esc(a.emoji)} ${esc(a.name)}`, sheetEye() + '<button type="button" class="link-btn" data-editcard>Edit</button>')}
+    ${leadFigure(owed < -0.5 ? 'Paid more than you owe' : 'You owe', veil(Math.abs(owed)), limit ? used : null,
+    !limit ? '' : free < 0 ? `<span class="bad">${veil(-free)} over your ${veil(limit)} limit</span>` : `${veil(free)} of your ${veil(limit)} limit is free`)}
+    ${factRow(`Last bill, ${esc(shortDate(b.date))}`, veil(b.amount), b.left > 0.5 && b.left < b.amount - 0.5 ? `${veil(b.left)} left` : '')}
     ${factRow('Pay by', b.left > 0.5 ? esc(shortDate(b.payBy)) : 'Nothing to pay', b.left > 0.5 ? `<span class="${n < 0 ? 'bad' : n <= 7 ? 'warn' : ''}">${when}</span>` : '')}
     <div class="form-label detail-label">Since the last bill</div>
-    ${b.since.length ? `<ul class="list">${b.since.map(e => entryRow(e, id, true)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}
+    ${b.since.length ? `<ul class="list">${b.since.map(e => entryRow(e, id, true, '', veil)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}
     <div class="btn-row"><button class="btn secondary" data-all>All entries</button><button class="btn secondary" data-fix>Correct the bill</button></div>
     <div class="sheet-foot two">${owed > 0.5 ? '<button class="btn" data-pay>Pay the bill</button>' : ''}<button class="btn ${owed > 0.5 ? 'secondary' : ''}" data-buy>Add a purchase</button></div>`, s => {
     s.scrollTop = scroll;
@@ -65,6 +65,7 @@ function cardDetail(id, scroll = 0) {
     s.onclick = ev => {
       const t = ev.target.closest('button,[data-edit]'); if (!t) return;
       if ('close' in t.dataset) { closeSheet(); return; }
+      if ('eye' in t.dataset) return; // see toggleAmounts
       if ('all' in t.dataset) { closeSheet(); VIEW_ACTIONS.accview(id); return; }
       if ('fix' in t.dataset) {
         const v = prompt(`Amount on the bill of ${shortDate(b.date)}`, String(b.amount)); if (v === null) return;

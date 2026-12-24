@@ -83,8 +83,8 @@ const openZakat = () => (db.zakat && db.zakat.nisab ? zakatSheet() : zakatForm()
 function zakatForm(preset) {
   const st = { ...(cleanZakat(db.zakat) || cleanZakat({ date: today() })), ...preset };
   const shown = n => (n ? withCommas(String(n)) : '');
-  const values = () => { const p = zakatParts(st); return k => (k === 'gold' ? 'Its value on the zakat date' : (k === 'owed' ? '−' : '') + money(p[k])); };
-  openSheet(`<form autocomplete="off" novalidate>${sheetHead('Zakat helper')}
+  const values = () => { const p = zakatParts(st); return k => (k === 'gold' ? 'Its value on the zakat date' : (k === 'owed' ? '−' : '') + veil(p[k])); };
+  openSheet(`<form autocomplete="off" novalidate>${sheetHead('Zakat helper', sheetEye())}
       <div class="field"><label for="z-date">My zakat date</label><input type="date" id="z-date" value="${esc(st.date)}"><p class="hint" id="z-hijri" style="margin:4px 0 0"></p></div>
       <div class="theme-label">Count these</div>
       <ul class="list">${ZAKAT_GROUPS.map(([k, name]) => `<li><div class="grow"><div id="z-n-${k}">${name}</div><div class="small muted" data-value="${k}"></div>
@@ -97,7 +97,7 @@ function zakatForm(preset) {
     const refresh = () => {
       const d = s.querySelector('#z-date').value; if (isValidDate(d)) st.date = d;
       const text = values(), h = hijriText(st.date);
-      s.querySelectorAll('[data-value]').forEach(el => { el.textContent = text(el.dataset.value); });
+      s.querySelectorAll('[data-value]').forEach(el => { el.innerHTML = text(el.dataset.value); });
       s.querySelector('#z-hijri').textContent = h ? `${h}. It can differ by a day where you live.` : '';
     };
     refresh();
@@ -121,11 +121,11 @@ function zakatForm(preset) {
 
 function zakatSheet() {
   const z = db.zakat, r = zakatResult(z), early = z.date > today();
-  openSheet(`${sheetHead('Your zakat')}
-    ${leadFigure('Zakat to pay (2.5%)', money(r.due), null, r.reached ? `On ${money(r.net)}, above the nisab of ${money(z.nisab)}` : `None: ${money(r.net)} is below the nisab of ${money(z.nisab)}`)}
-    ${factRow('Counted', money(r.counted))}${factRow('Less what you owe', money(r.less))}
-    ${r.reached ? `<ul class="list"><li class="tap" data-taken><div class="grow"><div>Already taken by my bank</div><div class="small muted">Tap to change, so you don't pay it twice</div></div><b>${money(z.taken)}</b><span class="muted">›</span></li></ul>
-    ${factRow('Paid so far', money(r.paid))}${factRow('<b>Left to pay</b>', money(r.left))}` : ''}
+  openSheet(`${sheetHead('Your zakat', sheetEye())}
+    ${leadFigure('Zakat to pay (2.5%)', veil(r.due), null, r.reached ? `On ${veil(r.net)}, above the nisab of ${money(z.nisab)}` : `None: ${veil(r.net)} is below the nisab of ${money(z.nisab)}`)}
+    ${factRow('Counted', veil(r.counted))}${factRow('Less what you owe', veil(r.less))}
+    ${r.reached ? `<ul class="list"><li class="tap" data-taken><div class="grow"><div>Already taken by my bank</div><div class="small muted">Tap to change, so you don't pay it twice</div></div><b>${veil(z.taken)}</b><span class="muted">›</span></li></ul>
+    ${factRow('Paid so far', veil(r.paid))}${factRow('<b>Left to pay</b>', veil(r.left))}` : ''}
     <p class="small muted">${early ? `As things stand today. Your date is ${esc(fullDate(z.date))}.` : `As on ${esc(fullDate(z.date))}${hijriText(z.date) ? `, ${esc(hijriText(z.date))}` : ''}.`}</p>
     <p class="small muted">A guide only. Scholars differ on committees, investments and debts, so check with someone you trust.</p>
     ${early ? '' : `<button class="btn secondary" data-nextyear>Set next year</button>`}
