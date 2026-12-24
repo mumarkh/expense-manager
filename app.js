@@ -907,6 +907,7 @@ function renderTopbar() {
   const inPage = ui.tab === 'settings' && ui.settingsPage, searching = ui.tab === 'history' && ui.search;
   const back = inPage || searching;
   $('#back').hidden = !back; $('.topbar-logo').hidden = !!back;
+  $('#close-app').hidden = !!back; // next to the back arrow it would look like it closes only the page
   $('#back').setAttribute('aria-label', `Back to ${searching ? 'History' : TITLES[ui.pageFrom]}`);
   $('#title').textContent = ui.tab === 'home' ? greeting() : inPage ? SETTINGS_PAGES[ui.settingsPage].title : searching ? 'Search' : TITLES[ui.tab];
   $('#subtitle').textContent = inPage ? 'Settings' : searching ? 'Every month in one list' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';

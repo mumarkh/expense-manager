@@ -162,3 +162,13 @@ test('starting balances are named after the day tracking started, and today only
   assert.equal(await first.page.textContent('#sheet [data-asof]'), 'Balance today');
   await first.context.close();
 });
+
+test('a page with a back arrow has no ✕, which would close the whole app', async () => {
+  const { page, context } = await openApp(baseData());
+  const shown = async () => [await page.isVisible('#back'), await page.isVisible('#close-app')];
+  assert.deepEqual(await shown(), [false, true]);
+  await openSettings(page, 'accounts'); assert.deepEqual(await shown(), [true, false]);
+  await page.click('#back'); assert.deepEqual(await shown(), [false, true]);
+  await page.click('.tabs button[data-tab="history"]'); await page.click('[data-search]'); assert.deepEqual(await shown(), [true, false]);
+  await context.close();
+});
