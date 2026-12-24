@@ -70,3 +70,18 @@ test('the PDF repeats the header on every page, and handles long lists, long not
   await context.close();
   assert.deepEqual(errors, []);
 });
+
+test('spending shows as blocks, four to a row, with neighbours in different shades', async () => {
+  const ids = ['home', 'groceries', 'renovation', 'utilities', 'transport'];
+  const { page, context } = await openApp(baseData({ entries: ids.map((id, i) =>
+    entry('expense', [60000, 25000, 10000, 4900, 100][i], '2026-11-10', { accountId: 'hbl', categoryId: id, method: 'pos' })) }));
+  const r = await page.evaluate(() => {
+    const l = statementLayout(monthStatement('2026-11')), s = l.sections.find(x => x.blocks);
+    return { note: s.note, blocks: s.blocks, dark: blockRows(s.blocks).map(row => row.map(b => b && b.dark)), pdf: statementPdf(l), html: statementHtml(l) };
+  });
+  assert.equal(r.note, 'Total spent 100,000');
+  assert.deepEqual(r.blocks.map(b => [b.value, b.sub]), [['60,000', '60%'], ['25,000', '25%'], ['10,000', '10%'], ['4,900', '5%'], ['100', 'under 1%']]);
+  assert.deepEqual(r.dark, [[true, false, true, false], [false, null, null, null]]);
+  for (const b of r.blocks) assert.ok(r.pdf.includes(`(${b.label.replace(/[()]/g, '\\$&')}) Tj`) && r.html.includes(b.label.replace('&', '&amp;')), b.label);
+  await context.close();
+});
