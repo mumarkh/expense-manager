@@ -981,24 +981,30 @@ const areaRow = ({ id, cat, amount }, total, attrs = '') => `
 /* The three tabs of Reports. */
 const REPORT_TABS = { spending: 'Spending', compared: 'Compared', savings: 'Savings' };
 
-/** Every area with its share, then how it was paid and from which account; those two open in place. */
+const methodName = m => METHOD_LABEL[m] || m;
+/** Spending per account, split by payment method. `shared` has the totals of the methods used with more than one account. */
+function paidWith(expenses) {
+  const totals = (list, keyOf) => {
+    const m = new Map();
+    for (const e of list) m.set(keyOf(e), (m.get(keyOf(e)) || 0) + e.amount);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  };
+  const byAccount = new Map(), method = e => e.method || 'other';
+  for (const e of expenses) { const id = String(e.accountId ?? ''); if (!byAccount.has(id)) byAccount.set(id, []); byAccount.get(id).push(e); }
+  const accounts = [...byAccount].map(([id, list]) => ({ id, amount: sum(list), methods: totals(list, method) })).sort((a, b) => b.amount - a.amount);
+  return { accounts, shared: totals(expenses, method).filter(([m]) => accounts.filter(a => a.methods.some(([x]) => x === m)).length > 1) };
+}
+/** Every area with its share, then how it was paid, which opens in place. */
 function spendingReport(items, c) {
   const expenses = items.filter(e => e.type === 'expense'), total = sum(expenses), cats = byCategory(items);
   if (!cats.length) return '<div class="card" id="where-money"><div class="empty">No expenses in this period.</div></div>';
   const than = c.current ? `by ${shortDate(isoDate(addDays(c.prevUpTo.end, -1)))}` : `in ${c.prevName}`;
   const change = !c.fair ? '' : Math.round(c.diff) ? `${c.diff > 0 ? '▲' : '▼'} ${diffText(c.diff)} than ${than}` : `The same as ${than}`;
-  const shares = keyFn => {
-    const m = new Map();
-    for (const e of expenses) m.set(keyFn(e), (m.get(keyFn(e)) || 0) + e.amount);
-    return [...m].sort((a, b) => b[1] - a[1]);
-  };
-  const share = v => `${Math.round((v / total) * 100)}%`;
-  /** One row with the shares in words; tapping it lists the amounts, and each of those opens its expenses. */
-  const fold = (id, emoji, title, rows, name, icon) => {
-    const open = ui.reportOpen === id;
-    return `<li class="tap ${open ? 'open' : ''} fold" data-repopen="${id}" aria-expanded="${open}"><div class="emoji">${emoji}</div>
-        <div class="grow"><div>${title}</div><div class="small muted">${rows.map(([key, v]) => `${esc(name(key))} ${share(v)}`).join(', ')}</div></div><span class="chev muted">${ICON.chevron}</span></li>
-      ${open ? `<li class="bank-sub"><ul class="list">${rows.map(([key, v]) => `<li class="tap" data-spend="${id}:${esc(key)}"><div class="grow">${icon ? esc(icon(key)) + ' ' : ''}${esc(name(key))}</div><span class="amt">${money(v)}</span><span class="muted">›</span></li>`).join('')}</ul></li>` : ''}`;
+  const paid = paidWith(expenses), open = ui.reportOpen === 'paid';
+  const row = (key, name, sub, v) => `<li class="tap" data-spend="${esc(key)}"><div class="grow"><div class="entry-name">${esc(name)}</div>${sub ? `<div class="small muted">${esc(sub)}</div>` : ''}</div><span class="amt">${money(v)}</span><span class="muted">›</span></li>`;
+  const accRow = ({ id, amount, methods }) => {
+    const a = accById(id), names = methods.map(([m, v]) => methodName(m) + (methods.length > 1 ? ` ${money(v)}` : ''));
+    return row('acc:' + id, `${a.emoji} ${a.name}`, methods.length === 1 && methods[0][0] === 'cash' ? '' : names.join(' · '), amount);
   };
   return `<div class="card" id="where-money">
         <div class="small muted">${c.current ? 'Spent so far' : 'Spent'}</div>
@@ -1007,8 +1013,9 @@ function spendingReport(items, c) {
         <ul class="list areas">${cats.map(x => areaRow(x, total)).join('')}</ul>
       </div>
       <div class="card section"><ul class="list">
-        ${fold('method', '💳', 'How you paid', shares(e => e.method || 'other'), m => METHOD_LABEL[m] || m)}
-        ${fold('acc', '🏦', 'Paid from', shares(e => String(e.accountId ?? '')), id => accById(id).name, id => accById(id).emoji)}
+        <li class="tap ${open ? 'open' : ''} fold" data-repopen="paid" aria-expanded="${open}"><div class="emoji">💳</div>
+          <div class="grow"><div>How you paid</div><div class="small muted">${paid.accounts.map(x => `${esc(accById(x.id).name)} ${Math.round((x.amount / total) * 100)}%`).join(', ')}</div></div><span class="chev muted">${ICON.chevron}</span></li>
+        ${open ? `<li class="bank-sub"><ul class="list">${paid.accounts.map(accRow).join('')}${paid.shared.map(([m, v]) => row('method:' + m, methodName(m), 'All accounts together', v)).join('')}</ul></li>` : ''}
       </ul></div>`;
 }
 

@@ -90,7 +90,7 @@ button { cursor: pointer; }
 .chev { display: grid; place-items: center; transition: transform .2s; }
 .bank-group.open .chev, .fold.open .chev { transform: rotate(180deg); }
 .list li.bank-sub { display: block; padding: 0 0 0 18px; border-left: 3px solid var(--brand-soft); margin-left: 16px; }
-.bank-sub .list li { padding: 8px 0; }
+.bank-sub .list li { padding: 8px 0; min-height: 48px; }
 
 main { padding: 12px; max-width: 640px; margin: 0 auto; }
 

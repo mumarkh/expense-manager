@@ -48,7 +48,7 @@ const visitAll = async page => {
     await page.click(`.tabs button[data-tab="${tab}"]`);
     await assertClean(page, tab);
     if (tab !== 'reports') continue;
-    for (const fold of ['method', 'acc']) if (await page.$(`[data-repopen="${fold}"]`)) { await page.click(`[data-repopen="${fold}"]`); await assertClean(page, 'paid ' + fold); }
+    if (await page.$('[data-repopen="paid"]')) { await page.click('[data-repopen="paid"]'); await assertClean(page, 'how you paid'); }
     for (const view of ['compared', 'savings', 'spending']) { await page.click(`[data-repview="${view}"]`); await assertClean(page, view); }
   }
 };
