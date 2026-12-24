@@ -83,6 +83,15 @@ jobs:
             expense-manager.apk
             version.json
 
+      # Any flag fails the job here, before anything is published. GitHub then emails the owner.
+      - name: Scan the APK with VirusTotal
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          if [ -n "$VT_API_KEY" ]; then node scripts/scan-apk.mjs expense-manager.apk
+          else echo "::warning::VT_API_KEY secret is not set, so this release was not scanned for viruses."; fi
+
       - name: Publish to the android-latest release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_FILE != ''
         env:
