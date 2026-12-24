@@ -1060,7 +1060,8 @@ const VIEWS = {
       <div class="seg">${['week', 'month', 'year'].map(x => `<button data-kind="${x}" class="${x === k ? 'active' : ''}" aria-pressed="${x === k}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
       <div class="period-nav"><button data-rep="-1" aria-label="Previous">‹</button><strong>${esc(r.label)}</strong><button data-rep="1" aria-label="Next" ${hasLater(r) ? '' : 'disabled'}>›</button></div>
       <div class="chips rep-tabs">${Object.entries(REPORT_TABS).map(([id, name]) => `<button class="chip ${id === tab ? 'active' : ''}" data-repview="${id}" aria-pressed="${id === tab}">${name}</button>`).join('')}</div>
-      ${tab === 'compared' ? spendingCompareCard(k, cmp) : tab === 'savings' ? savingsReport(k, r, flows(items), cmp.current) : spendingReport(items, cmp)}`;
+      ${tab === 'compared' ? spendingCompareCard(k, cmp) : tab === 'savings' ? savingsReport(k, r, flows(items), cmp.current) : spendingReport(items, cmp)}
+      ${k === 'month' ? reportPdfButton(r) : ''}`;
   },
 
   invest() {
@@ -2251,6 +2252,7 @@ const VIEW_ACTIONS = {
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
+  reportpdf: v => exportReport(v),
   export: () => saveBackupFlow(),
   share: () => shareBackup(),
   backuplater: () => backupLater(),
