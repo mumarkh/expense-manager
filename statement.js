@@ -65,7 +65,7 @@ function statementLayout(s, { email = '', soFar = false } = {}) {
   const part = (label, n) => (n ? [row({ text: label, indent: true }, signed(n))] : []);
   sections.push({ title: 'Saved and spent', cols: [left('', .75), right('', .25)], rows: [row('Income', signed(f.income)), row('Less: spending', signed(-f.spent)),
     ...(f.writeoff ? [row('Less: loans written off', signed(-f.writeoff))] : []), total('Saved this month', signed(f.saved)),
-    ...part('Moved to investments', f.invested), ...part('Paid into committees (less payouts)', f.committees), ...part('Lent to people (less returned)', f.lending),
+    ...part('Moved to investments', f.invested), ...part('Paid into committees (less payouts)', f.committees), ...part('Lent to people (less returned)', f.lending), ...part('Less: borrowed (less paid back)', -f.borrowed),
     row({ text: 'Kept in accounts', indent: true }, signed(f.kept))] });
 
   if (s.investments.length) sections.push({ title: 'Investments', note: 'At month end', cols: [left('Investment', .4), right('Put in', .18), right('Value', .18), right('Return', .24)],
