@@ -870,7 +870,7 @@ const VIEWS = {
     const cats = byCategory(month).slice(0, 3);
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
-    return `${updateCard()}${dueCard()}
+    return `${updateCard()}${backupReminder()}${dueCard()}
       <div class="card money-card">
         <div class="money-label">Your money</div>
         <div class="money-total">${secret(totalInAccounts())}${eyeButton('data-reveal')}</div>
@@ -1060,13 +1060,7 @@ const VIEWS = {
         <ul class="list"><li class="tap" data-theme><div class="theme-dot pat" data-pat="${currentTheme().pattern}" style="${gradientOf(currentTheme())}"></div>
           <div class="grow"><div class="title">${themeName(currentTheme())}</div><div class="small muted">Colours and pattern</div></div><span class="muted">›</span></li></ul>
       </div>
-      <div class="card">
-        <h2>Backup</h2>
-        <p class="small muted" style="margin-top:0">${statementMail ? 'Your data is stored on this device, and a copy of the monthly statement is kept in your Google account until it is emailed.' : 'Your data is stored only on this device.'} Save a backup file regularly (for example to Google Drive) so you don't lose it if you change phones or clear your browser.</p>
-        <div class="btn-row"><button class="btn" data-export>Save backup</button><button class="btn secondary" data-import>Restore backup</button></div>
-        <input type="file" id="import-file" accept="application/json,.json" hidden>
-        <p class="small muted">${db.entries.length} entries · last change ${esc(new Date(db.updatedAt).toLocaleString())}</p>
-      </div>
+      ${backupCard()}
       ${statementCard()}
       ${updater ? updateSettingsCard() : `<div class="card">
         <h2>Install on your phone</h2>
@@ -1828,60 +1822,6 @@ function investmentDetail(id) {
   });
 }
 
-/* ---------------- Backup ---------------- */
-
-/** Resolves to true once the backup file was handed over, false if it was cancelled or failed. */
-async function exportBackup() {
-  const json = JSON.stringify({ app: 'expense-manager', ...db, exportedAt: new Date().toISOString() }, null, 2);
-  const name = `expense-backup-${today()}.json`;
-  if (NATIVE) return exportBackupNative(json, name);
-  const file = new File([json], name, { type: 'application/json' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Expense Manager backup' }); return true; }
-    catch (e) { if (e.name === 'AbortError') return false; }
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Backup saved');
-  return true;
-}
-
-// The Android WebView cannot download files, so write the backup to the app's
-// cache and open the Android share sheet (Google Drive, Files, WhatsApp...).
-async function exportBackupNative(json, name) {
-  const fs = nativePlugin('Filesystem'), share = nativePlugin('Share');
-  if (!fs || !share) { alert('Saving a backup is not available on this device.'); return false; }
-  try {
-    const { uri } = await fs.writeFile({ path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
-    await share.share({ title: 'Expense Manager backup', files: [uri], dialogTitle: 'Save backup to' });
-    return true;
-  } catch (e) {
-    if (!/cancel/i.test(String(e && e.message))) alert('Could not save the backup: ' + (e && e.message ? e.message : e));
-    return false;
-  }
-}
-
-function importBackup(file) {
-  if (file.size > 20 * 1024 * 1024) { alert('This file is too large to be an Expense Manager backup.'); return; }
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const raw = JSON.parse(reader.result);
-      const data = Store.normalize(raw);
-      const given = Array.isArray(raw.entries) ? raw.entries.length : 0;
-      const skipped = (Number(raw.version) || 1) >= 2 ? given - data.entries.length : 0;
-      const note = skipped > 0 ? ` ${skipped} unreadable ${skipped === 1 ? 'entry was' : 'entries were'} left out.` : '';
-      if (!confirm(`Restore this backup with ${data.entries.length} entries?${note} This replaces the data on this device. What you have now is kept in Recently deleted for ${KEEP_DAYS} days.`)) return;
-      if (hasData(db) && !SafetyCopies.add(db, 'restore') && !confirm('There is no room on this device to keep a copy of what you have now. Restore anyway? This cannot be undone.')) return;
-      if (!data.settings.theme && db.settings.theme) data.settings.theme = db.settings.theme; // older backups have no theme
-      db = data; persist(); applyTheme(); render(); toast('Backup restored');
-    } catch (e) { alert('This file is not a valid Expense Manager backup.'); }
-  };
-  reader.readAsText(file);
-}
-
 /* ---------------- Recently deleted ----------------
    A deleted item moves to db.trash, so it no longer counts anywhere but can be put back
    for 30 days. Before everything is deleted or replaced at once, a full copy of the data
@@ -2067,7 +2007,7 @@ function wipeSheet() {
     button: 'Delete all data',
     onMount: s => {
       const save = s.querySelector('[data-savefile]');
-      save.onclick = async () => { if (await exportBackup()) { fileSaved = true; save.textContent = '✓ Backup file saved'; } };
+      save.onclick = async () => { if (await saveBackup()) { fileSaved = true; save.textContent = '✓ Backup file saved'; } };
     },
     onCancel: () => closeSheet(),
     onConfirm: s => {
@@ -2135,7 +2075,9 @@ const VIEW_ACTIONS = {
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
-  export: () => exportBackup(),
+  export: () => saveBackupFlow(),
+  share: () => shareBackup(),
+  backuplater: () => backupLater(),
   import: () => $('#import-file').click(),
   mailsetup: () => statementForm(),
   mailsample: () => sendSample(),
@@ -2146,7 +2088,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-export],[data-share],[data-backuplater],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });

@@ -128,11 +128,13 @@ test('restored file: bad amounts, dates and types are left out, numbers in text 
   ] });
   // JSON allows 1e400, which becomes Infinity when read.
   const text = JSON.stringify(bad).replace('"amount":1e+13', '"amount":1e400');
-  await importFile(page, text);
+  await importFile(page, text, { confirm: false });
+  assert.match(await page.innerText('#sheet'), /14 unreadable entries in the file will be left out/);
+  await page.click('#sheet [data-dorestore]');
   const r = await page.evaluate(() => ({ amounts: db.entries.map(e => e.amount), bal: accountBalance('hbl') }));
   assert.deepEqual(r.amounts, [100, 250]);
   assert.equal(r.bal, 100000 - 350, 'a text amount is added as a number, not glued on as text');
-  assert.match(dialogs.at(-1), /2 entries\? 14 unreadable entries were left out/);
+  assert.deepEqual(dialogs, []);
   assert.deepEqual(errors, []);
   await context.close();
 });
