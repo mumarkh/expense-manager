@@ -16,6 +16,8 @@
        committee_pay / committee_receive   committee installments and payout -/+account
        invest / divest   money into / out of an investment                   -/+account
    - people, committees, investments, valuations, categories
+   - trash:       single items deleted in the last 30 days, see "Recently deleted"
+   - recurring:   bills, salary and so on that repeat (see recurring.js)
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
    ============================================================ */
@@ -212,6 +214,8 @@ const Store = {
       committees: [],
       investments: [],
       valuations: [],
+      trash: [],
+      recurring: [],
       settings: { openingDate: today(), setupDone: false, lastAccount: null },
       updatedAt: new Date().toISOString(),
     };
@@ -316,6 +320,11 @@ function applyTheme() {
 const ENTRY_TYPES = ['income', 'expense', 'transfer', 'lend', 'repay', 'writeoff', 'committee_pay', 'committee_receive', 'invest', 'divest'];
 const METHODS = ['pos', 'online', 'transfer', 'cash', 'atm', 'own', 'other'];
 const SOURCES = ['salary', 'transfer', 'other'];
+// What can be in "Recently deleted", and the list each kind belongs to.
+const TRASH_KINDS = { entry: 'entries', account: 'accounts', category: 'categories', person: 'people', committee: 'committees', investment: 'investments', value: 'valuations', recurring: 'recurring' };
+const KEEP_DAYS = 30;
+const daysLeft = t => Math.min(KEEP_DAYS, Math.ceil(KEEP_DAYS - (Date.now() - Date.parse(t.deletedAt)) / 864e5));
+const stillKept = t => daysLeft(t) > 0;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const txt = (v, max) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').slice(0, max);
@@ -351,6 +360,7 @@ function sanitize(d, out) {
     if (METHODS.includes(e.method)) r.method = e.method;
     if (SOURCES.includes(e.source)) r.source = e.source;
     if (e.ref != null) r.ref = txt(e.ref, 100);
+    if (e.recurringId != null && isValidDate(e.recurringDue)) { r.recurringId = txt(e.recurringId, 64); r.recurringDue = e.recurringDue; }
     return r;
   }).filter(e => e.amount > 0);
 
@@ -367,6 +377,17 @@ function sanitize(d, out) {
 
   out.valuations = list(d.valuations).filter(v => isValidDate(v.date) && numIn(v.value, 0, MAX_AMOUNT, null) !== null)
     .map(v => ({ id: idOf(v.id), investmentId: txt(v.investmentId, 64), date: v.date, value: round2(Number(v.value)), createdAt: stamp(v.createdAt) }));
+
+  // Each deleted item goes through the same checks as a live one of its kind.
+  const clean = (part, items) => sanitize({ [part]: items }, { settings: {} })[part] || [];
+  out.trash = list(d.trash).filter(t => Object.hasOwn(TRASH_KINDS, t.kind)).map(t => {
+    const r = { kind: t.kind, deletedAt: stamp(t.deletedAt) || new Date().toISOString(), item: clean(TRASH_KINDS[t.kind], [t.item])[0] };
+    if (t.kind === 'investment') r.valuations = clean('valuations', t.valuations);
+    if (t.kind === 'committee' || t.kind === 'investment') r.recurring = clean('recurring', t.recurring);
+    if (t.kind === 'category') r.moved = (Array.isArray(t.moved) ? t.moved : []).filter(id => typeof id === 'string').map(id => id.slice(0, 64));
+    return r;
+  }).filter(t => t.item && stillKept(t));
+  out.recurring = cleanRecurring(d.recurring);
 
   const st = isObj(d.settings) ? d.settings : {};
   out.settings = {
@@ -849,7 +870,7 @@ const VIEWS = {
     const cats = byCategory(month).slice(0, 3);
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
-    return `${updateCard()}
+    return `${updateCard()}${dueCard()}
       <div class="card money-card">
         <div class="money-label">Your money</div>
         <div class="money-total">${secret(totalInAccounts())}${eyeButton('data-reveal')}</div>
@@ -1027,6 +1048,7 @@ const VIEWS = {
         <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
         <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Setup again</button></div>
       </div>
+      ${recurringCard()}
       <div class="card">
         <h2>Expense categories</h2>
         <ul class="list">${db.categories.map(c => `
@@ -1052,8 +1074,14 @@ const VIEWS = {
         <b>iPhone (Safari):</b> Share button → <i>Add to Home Screen</i>.</p>
       </div>`}
       <div class="card">
+        <h2>Recently deleted</h2>
+        <ul class="list"><li class="tap" data-trash><div class="emoji">🗑️</div>
+          <div class="grow"><div class="title">${trashCountText()}</div><div class="small muted">Kept for ${KEEP_DAYS} days, then removed for good</div></div><span class="muted">›</span></li></ul>
+      </div>
+      <div class="card danger-zone">
         <h2>Danger zone</h2>
-        <button class="btn danger" data-wipe>Delete all data</button>
+        <p class="small muted" style="margin-top:0">Deletes every account, entry, committee and investment on this device. You will be asked to type DELETE.</p>
+        <button class="btn danger" data-wipe>Delete all data…</button>
       </div>
       <p class="small muted" style="text-align:center">Expense Manager · v2</p>`;
   },
@@ -1341,7 +1369,7 @@ function entryForm(existing, preset = {}) {
         draw(s);
       } else if ('newperson' in b.dataset) { capture(s); st.newPerson = true; draw(s); s.querySelector('#f-newperson')?.focus(); }
       else if ('del' in b.dataset) {
-        if (confirm('Delete this entry?')) { db.entries = db.entries.filter(x => x.id !== existing.id); persist(); closeSheet(); render(); toast('Entry deleted'); }
+        if (confirm(`Delete this entry? ${CAN_RESTORE}`)) { moveToTrash('entry', existing); undoSettled(existing); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
       } else if ('close' in b.dataset) closeSheet();
     };
     s.onsubmit = ev => {
@@ -1357,6 +1385,7 @@ function entryForm(existing, preset = {}) {
         createdAt: existing?.createdAt || new Date().toISOString(), origin: existing?.origin || 'manual',
       };
       if (existing?.ref) rec.ref = existing.ref;
+      if (existing?.recurringId) { rec.recurringId = existing.recurringId; rec.recurringDue = existing.recurringDue; }
       if (act.source) rec.source = act.source;
       if (act.method) rec.method = act.method;
       if (act.needs === 'category') rec.categoryId = st.categoryId;
@@ -1394,7 +1423,7 @@ function writeoffEdit(e) {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) closeSheet();
-      else if ('del' in b.dataset) { db.entries = db.entries.filter(x => x.id !== e.id); persist(); closeSheet(); render(); toast('Deleted'); }
+      else if ('del' in b.dataset && confirm(`Delete this write-off? ${CAN_RESTORE}`)) { moveToTrash('entry', e); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
     };
   });
 }
@@ -1490,9 +1519,9 @@ function accountForm(existing) {
       else if ('close' in b.dataset) closeSheet();
       else if ('delacct' in b.dataset) {
         if (db.accounts.length <= 1) { toast('Keep at least one account'); return; }
-        if (!confirm(`Delete "${existing.name}"?`)) return;
-        db.accounts = db.accounts.filter(a => a.id !== existing.id);
-        persist(); closeSheet(); render(); toast('Account deleted');
+        if (!confirm(`Delete "${existing.name}"? ${CAN_RESTORE}`)) return;
+        moveToTrash('account', existing);
+        persist(); closeSheet(); render(); toast('Moved to Recently deleted');
       }
     };
     s.onsubmit = ev => {
@@ -1591,14 +1620,12 @@ function categoryForm(existing) {
       else if ('close' in b.dataset) closeSheet();
       else if ('delcat' in b.dataset) {
         if (db.categories.length <= 1) { toast('Keep at least one category'); return; }
-        if (!confirm(`Delete "${existing.name}"?`)) return;
-        db.categories = db.categories.filter(c => c.id !== existing.id);
-        if (used) {
-          let other = db.categories.find(c => c.id === 'other');
-          if (!other) { other = { id: 'other', name: 'Other', emoji: '📦', color: '#7a7f8a' }; db.categories.push(other); }
-          db.entries.forEach(e => { if (e.type === 'expense' && e.categoryId === existing.id) e.categoryId = other.id; });
-        }
-        persist(); closeSheet(); render(); toast('Category deleted');
+        if (!confirm(`Delete "${existing.name}"? ${CAN_RESTORE}`)) return;
+        const inIt = db.entries.filter(e => e.type === 'expense' && e.categoryId === existing.id);
+        inIt.push(...db.recurring.filter(r => r.categoryId === existing.id));
+        moveToTrash('category', existing, { moved: inIt.map(e => e.id) });
+        if (inIt.length) { const other = otherCategory(); inIt.forEach(e => { e.categoryId = other.id; }); }
+        persist(); closeSheet(); render(); toast('Moved to Recently deleted');
       }
     };
     s.onsubmit = ev => {
@@ -1642,7 +1669,7 @@ function personDetail(id) {
           db.entries.push({ id: uid(), type: 'writeoff', action: 'writeoff', amount: s.outstanding, date: today(), personId: id, note: '', createdAt: new Date().toISOString(), origin: 'manual' });
           persist(); render(); personDetail(id); toast('Written off');
         }
-      } else if ('delperson' in b.dataset) { db.people = db.people.filter(x => x.id !== id); persist(); closeSheet(); render(); }
+      } else if ('delperson' in b.dataset && confirm(`Delete "${p.name}"? ${CAN_RESTORE}`)) { moveToTrash('person', p); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
     };
   });
 }
@@ -1674,7 +1701,7 @@ function committeeForm(existing) {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) closeSheet();
-      else if ('delcom' in b.dataset && confirm('Delete this committee?')) { db.committees = db.committees.filter(x => x.id !== existing.id); persist(); closeSheet(); render(); }
+      else if ('delcom' in b.dataset && confirm(`Delete this committee? ${CAN_RESTORE}`)) { moveToTrash('committee', existing, { recurring: db.recurring.filter(r => r.committeeId === existing.id) }); db.recurring = db.recurring.filter(r => r.committeeId !== existing.id); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
     };
     s.onsubmit = ev => {
       ev.preventDefault();
@@ -1732,10 +1759,11 @@ function investmentForm(existing) {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) closeSheet();
-      else if ('delinv' in b.dataset && confirm('Delete this investment?')) {
-        db.investments = db.investments.filter(i => i.id !== existing.id);
+      else if ('delinv' in b.dataset && confirm(`Delete this investment? ${CAN_RESTORE}`)) {
+        moveToTrash('investment', existing, { valuations: db.valuations.filter(v => v.investmentId === existing.id), recurring: db.recurring.filter(r => r.investmentId === existing.id) });
+        db.recurring = db.recurring.filter(r => r.investmentId !== existing.id);
         db.valuations = db.valuations.filter(v => v.investmentId !== existing.id);
-        persist(); closeSheet(); render();
+        persist(); closeSheet(); render(); toast('Moved to Recently deleted');
       }
     };
     s.onsubmit = ev => {
@@ -1783,7 +1811,10 @@ function investmentDetail(id) {
       else if (b.dataset.act) entryForm(null, { action: b.dataset.act, investmentId: id });
       else if ('editinv' in b.dataset) investmentForm(inv);
       else if ('close' in b.dataset) closeSheet();
-      else if (b.dataset.delval) { db.valuations = db.valuations.filter(v => v.id !== b.dataset.delval); persist(); render(); investmentDetail(id); }
+      else if (b.dataset.delval) {
+        const v = db.valuations.find(x => x.id === b.dataset.delval);
+        if (v && confirm(`Remove the value ${money(v.value)}? ${CAN_RESTORE}`)) { moveToTrash('value', v); persist(); render(); investmentDetail(id); toast('Moved to Recently deleted'); }
+      }
     };
     el.onsubmit = ev => {
       ev.preventDefault();
@@ -1799,33 +1830,36 @@ function investmentDetail(id) {
 
 /* ---------------- Backup ---------------- */
 
+/** Resolves to true once the backup file was handed over, false if it was cancelled or failed. */
 async function exportBackup() {
   const json = JSON.stringify({ app: 'expense-manager', ...db, exportedAt: new Date().toISOString() }, null, 2);
   const name = `expense-backup-${today()}.json`;
-  if (NATIVE) { await exportBackupNative(json, name); return; }
+  if (NATIVE) return exportBackupNative(json, name);
   const file = new File([json], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Expense Manager backup' }); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Expense Manager backup' }); return true; }
+    catch (e) { if (e.name === 'AbortError') return false; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast('Backup saved');
+  return true;
 }
 
 // The Android WebView cannot download files, so write the backup to the app's
 // cache and open the Android share sheet (Google Drive, Files, WhatsApp...).
 async function exportBackupNative(json, name) {
   const fs = nativePlugin('Filesystem'), share = nativePlugin('Share');
-  if (!fs || !share) { alert('Saving a backup is not available on this device.'); return; }
+  if (!fs || !share) { alert('Saving a backup is not available on this device.'); return false; }
   try {
     const { uri } = await fs.writeFile({ path: name, data: json, directory: 'CACHE', encoding: 'utf8' });
     await share.share({ title: 'Expense Manager backup', files: [uri], dialogTitle: 'Save backup to' });
+    return true;
   } catch (e) {
-    if (/cancel/i.test(String(e && e.message))) return;
-    alert('Could not save the backup: ' + (e && e.message ? e.message : e));
+    if (!/cancel/i.test(String(e && e.message))) alert('Could not save the backup: ' + (e && e.message ? e.message : e));
+    return false;
   }
 }
 
@@ -1839,12 +1873,215 @@ function importBackup(file) {
       const given = Array.isArray(raw.entries) ? raw.entries.length : 0;
       const skipped = (Number(raw.version) || 1) >= 2 ? given - data.entries.length : 0;
       const note = skipped > 0 ? ` ${skipped} unreadable ${skipped === 1 ? 'entry was' : 'entries were'} left out.` : '';
-      if (!confirm(`Restore this backup with ${data.entries.length} entries?${note} This replaces the data on this device.`)) return;
+      if (!confirm(`Restore this backup with ${data.entries.length} entries?${note} This replaces the data on this device. What you have now is kept in Recently deleted for ${KEEP_DAYS} days.`)) return;
+      if (hasData(db) && !SafetyCopies.add(db, 'restore') && !confirm('There is no room on this device to keep a copy of what you have now. Restore anyway? This cannot be undone.')) return;
       if (!data.settings.theme && db.settings.theme) data.settings.theme = db.settings.theme; // older backups have no theme
       db = data; persist(); applyTheme(); render(); toast('Backup restored');
     } catch (e) { alert('This file is not a valid Expense Manager backup.'); }
   };
   reader.readAsText(file);
+}
+
+/* ---------------- Recently deleted ----------------
+   A deleted item moves to db.trash, so it no longer counts anywhere but can be put back
+   for 30 days. Before everything is deleted or replaced at once, a full copy of the data
+   goes to a separate storage key, which the new, empty data cannot overwrite. */
+
+const CAN_RESTORE = `You can restore it from Settings for ${KEEP_DAYS} days.`;
+
+function moveToTrash(kind, item, extra = {}) {
+  const part = TRASH_KINDS[kind];
+  db[part] = db[part].filter(x => x.id !== item.id);
+  db.trash.push({ kind, deletedAt: new Date().toISOString(), item, ...extra });
+}
+
+/** The category that takes the expenses of a deleted one. */
+function otherCategory() {
+  let other = db.categories.find(c => c.id === 'other');
+  if (!other) { other = { id: 'other', name: 'Other', emoji: '📦', color: '#7a7f8a' }; db.categories.push(other); }
+  return other;
+}
+
+/** Recurring items in use and deleted ones, which must stay in step with their entries too. */
+const everyRecurring = () => [...db.recurring, ...db.trash.flatMap(t => (t.kind === 'recurring' ? [t.item] : t.recurring || []))];
+
+/** Puts one deleted item back, with whatever it needs. Returns false if something it needs is gone for good. */
+function restoreFromTrash(t) {
+  const { kind, item } = t;
+  const recurs = kind === 'recurring'; // copes with a missing account by asking for another
+  const needs = [['account', !recurs && item.accountId], ['account', item.toAccountId], ['person', item.personId], ['committee', item.committeeId], ['investment', item.investmentId]]
+    .filter(([k, id]) => id && !db[TRASH_KINDS[k]].some(x => x.id === id));
+  const parents = needs.map(([k, id]) => db.trash.find(x => x.kind === k && x.item.id === id)).filter(p => p || !recurs);
+  if (parents.includes(undefined)) return false;
+  for (const p of new Set(parents)) restoreFromTrash(p);
+
+  db.trash = db.trash.filter(x => x !== t);
+  const part = TRASH_KINDS[kind];
+  const live = db[part].find(x => x.id === item.id);
+  if (!live) db[part].push(item);
+  else if (kind === 'category') Object.assign(live, item); // "Other" was deleted and made again
+  if (kind === 'account') db.accounts.sort((x, y) => (x.kind === 'cash') - (y.kind === 'cash')); // banks first, then cash
+  if (kind === 'investment') db.valuations.push(...t.valuations);
+  if (t.recurring) db.recurring.push(...t.recurring);
+  if (kind === 'category') [...db.entries, ...db.recurring].forEach(e => { if (e.categoryId === 'other' && t.moved.includes(e.id)) e.categoryId = item.id; });
+  if (kind === 'entry') redoSettled(item);
+  if ((item.type === 'expense' || (recurs && item.categoryId)) && !db.categories.some(c => c.id === item.categoryId)) {
+    // Its category was deleted since: treat it like the other expenses of that category.
+    const cat = db.trash.find(x => x.kind === 'category' && x.item.id === item.categoryId);
+    if (cat) cat.moved.push(item.id);
+    item.categoryId = otherCategory().id;
+  }
+  return true;
+}
+
+const SafetyCopies = {
+  key: STORE_KEY + '-deleted',
+  /** [{ deletedAt, reason: 'wipe' | 'restore', data }] from the last 30 days. */
+  all() {
+    try {
+      return list(JSON.parse(localStorage.getItem(this.key))).filter(c => isObj(c.data) && stamp(c.deletedAt) && stillKept(c));
+    } catch (e) { return []; }
+  },
+  set(copies) {
+    try {
+      if (copies.length) localStorage.setItem(this.key, JSON.stringify(copies)); else localStorage.removeItem(this.key);
+      return true;
+    } catch (e) { console.error('Could not keep a copy', e); return false; }
+  },
+  add(data, reason) { return this.set([...this.all(), { deletedAt: new Date().toISOString(), reason, data }]); },
+};
+
+const hasData = d => [d.entries, d.people, d.committees, d.investments, d.recurring, d.trash].some(x => x.length) || d.accounts.length > 1 || d.accounts.some(a => a.opening);
+
+/** Forgets what has been kept for longer than 30 days. */
+function dropExpired() {
+  const kept = db.trash.filter(stillKept);
+  if (kept.length !== db.trash.length) { db.trash = kept; persist(); }
+  if (localStorage.getItem(SafetyCopies.key) !== null) SafetyCopies.set(SafetyCopies.all());
+}
+
+/** Brings back a full copy. What is in the app now takes its place in the list. */
+function restoreCopy(copy) {
+  const before = db, same = c => c.deletedAt === copy.deletedAt;
+  let data;
+  try { data = Store.normalize(copy.data); } catch (e) { toast('This copy cannot be read'); return false; }
+  if (hasData(before) && !SafetyCopies.add(before, 'restore')) { toast('No room to keep what you have now. Free some space first.'); return false; }
+  db = data;
+  if (!persist()) { db = before; persist(); toast('Not enough space to restore. Free some space first.'); return false; }
+  SafetyCopies.set(SafetyCopies.all().filter(c => !same(c)));
+  applyTheme();
+  return true;
+}
+
+const entriesText = n => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+function trashCountText() {
+  const n = db.trash.filter(stillKept).length + SafetyCopies.all().length;
+  return n ? `${n} ${n === 1 ? 'item' : 'items'} you can restore` : 'Nothing deleted';
+}
+
+/** Icon, name and small line for a deleted item. */
+function trashLabel({ kind, item }) {
+  if (kind === 'entry') {
+    const t = entryTitle(item), note = (item.note || '').trim();
+    return { emoji: t.emoji, name: note || t.name, sub: `${money(item.amount)} · ${shortDate(item.date)}` };
+  }
+  if (kind === 'value') return { emoji: '📈', name: `Value of ${invById(item.investmentId).name}`, sub: `${money(item.value)} · ${shortDate(item.date)}` };
+  if (kind === 'recurring') return { emoji: recurEmoji(item), name: item.name, sub: `Recurring · ${money(item.amount)}` };
+  const [emoji, sub] = { account: [item.emoji, 'Account'], category: [item.emoji, 'Category'], person: ['🤝', 'Person'], committee: ['🗓️', 'Committee'], investment: ['📈', 'Investment'] }[kind];
+  return { emoji, name: item.name, sub };
+}
+
+function trashSheet() {
+  dropExpired();
+  const rows = [
+    ...SafetyCopies.all().map(c => ({ at: c.deletedAt, copy: c, emoji: '🗂️', name: c.reason === 'wipe' ? 'All data' : 'Data before a restore', sub: entriesText(list(c.data.entries).length), left: daysLeft(c) })),
+    ...db.trash.map(t => ({ at: t.deletedAt, item: t, ...trashLabel(t), left: daysLeft(t) })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  openSheet(`
+    <h3>Recently deleted</h3>
+    <p class="hint">Deleted items stay here for ${KEEP_DAYS} days. They do not count in your balances or reports, and they are lost if you uninstall the app or clear its storage.</p>
+    ${rows.length ? `<ul class="list">${rows.map((r, i) => `
+      <li><div class="emoji">${esc(r.emoji)}</div>
+        <div class="grow"><div class="title entry-name">${esc(r.name)}</div><div class="small muted">${esc(r.sub)}</div>
+          <div class="small muted">Deleted ${esc(shortDate(isoDate(new Date(r.at))))} · ${r.left} ${r.left === 1 ? 'day' : 'days'} left</div></div>
+        <button class="btn small secondary" data-restore="${i}" aria-label="Restore ${esc(r.name)}">Restore</button></li>`).join('')}</ul>`
+      : '<div class="empty">Nothing here. Anything you delete can be restored from this list.</div>'}
+    <div class="btn-row">${rows.length ? '<button class="btn danger" data-empty>Delete for good…</button>' : ''}<button class="btn secondary" data-close>Close</button></div>`, s => {
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if ('close' in b.dataset) closeSheet();
+      else if ('empty' in b.dataset) emptyTrashSheet(rows.length);
+      else if (b.dataset.restore) {
+        const r = rows[Number(b.dataset.restore)];
+        if (r.copy) {
+          if (!confirm(`Bring back this data (${r.sub})? It replaces what is in the app now${hasData(db) ? ', which is then kept here instead' : ''}.`)) return;
+          if (!restoreCopy(r.copy)) return;
+        } else if (restoreFromTrash(r.item)) persist();
+        else { toast('Cannot restore: something it belongs to was deleted for good'); return; }
+        render(); trashSheet(); toast('Restored');
+      }
+    };
+  });
+}
+
+/** A sheet whose red button only works after typing DELETE. `onConfirm(sheet)` does the deleting. */
+function typeToDelete({ title, body, button, onMount, onCancel, onConfirm }) {
+  openSheet(`
+    <h3>${title}</h3>
+    ${body}
+    <form autocomplete="off">
+      <div class="field"><label for="d-word">Type DELETE to confirm</label><input id="d-word" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="DELETE"></div>
+      <p class="hint bad" id="d-problem" hidden></p>
+      <button class="btn danger solid" type="submit" disabled>${button}</button>
+      <div class="btn-row"><button type="button" class="btn secondary" data-close>Cancel</button></div>
+    </form>`, s => {
+    const word = s.querySelector('#d-word'), go = s.querySelector('[type="submit"]');
+    const typed = () => word.value.trim() === 'DELETE';
+    s.oninput = () => { go.disabled = !typed(); };
+    s.onclick = ev => { if (ev.target.closest('[data-close]')) onCancel(); };
+    s.onsubmit = ev => { ev.preventDefault(); if (typed()) onConfirm(s); };
+    onMount && onMount(s);
+  });
+}
+
+function emptyTrashSheet(n) {
+  typeToDelete({
+    title: 'Delete for good',
+    body: `<p>${n === 1 ? 'The item' : `All ${n} items`} in Recently deleted will be removed now. This cannot be undone.</p>`,
+    button: 'Delete for good',
+    onCancel: trashSheet,
+    onConfirm: () => { db.trash = []; SafetyCopies.set([]); persist(); closeSheet(); render(); toast('Deleted for good'); },
+  });
+}
+
+function wipeSheet() {
+  let fileSaved = false;
+  const counts = [[db.accounts, 'account', 'accounts'], [db.entries, 'entry', 'entries'], [db.committees, 'committee', 'committees'], [db.investments, 'investment', 'investments'], [db.recurring, 'recurring entry', 'recurring entries']]
+    .filter(([l]) => l.length).map(([l, one, many]) => `${l.length} ${l.length === 1 ? one : many}`).join(', ');
+  typeToDelete({
+    title: 'Delete all data',
+    body: `
+      <p>This removes everything in the app: <b>${counts}</b>, your categories and your theme.${statementMail ? ' The monthly statement email is switched off too, and has to be set up again.' : ''}</p>
+      <p class="small muted">A copy is kept in Recently deleted for ${KEEP_DAYS} days. It is lost if you uninstall the app or clear its storage, so save a backup file as well.</p>
+      <button type="button" class="btn secondary" data-savefile style="margin-bottom:14px">Save a backup file first</button>`,
+    button: 'Delete all data',
+    onMount: s => {
+      const save = s.querySelector('[data-savefile]');
+      save.onclick = async () => { if (await exportBackup()) { fileSaved = true; save.textContent = '✓ Backup file saved'; } };
+    },
+    onCancel: () => closeSheet(),
+    onConfirm: s => {
+      const kept = !hasData(db) || SafetyCopies.add(db, 'wipe');
+      if (!kept && !fileSaved) {
+        const p = s.querySelector('#d-problem');
+        p.textContent = 'Nothing was deleted: there is no room on this device to keep a copy. Save a backup file first, then try again.'; p.hidden = false;
+        return;
+      }
+      forgetStatementMail();
+      db = Store.empty(); persist(); applyTheme(); render(); setupForm(true);
+      toast(kept ? 'Deleted. To undo: Settings → Recently deleted' : 'All data deleted');
+    },
+  });
 }
 
 /* ---------------- Events ---------------- */
@@ -1894,24 +2131,22 @@ const VIEW_ACTIONS = {
   cat: v => categoryForm(db.categories.find(c => c.id === v)),
   newcat: () => categoryForm(),
   theme: () => themeForm(),
+  recurring: () => recurringList(),
+  paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
   export: () => exportBackup(),
   import: () => $('#import-file').click(),
   mailsetup: () => statementForm(),
   mailsample: () => sendSample(),
-  wipe: () => {
-    if (confirm('Delete ALL accounts, entries, committees and investments on this device? Save a backup first if unsure.') && confirm('Are you really sure? This cannot be undone.')) {
-      forgetStatementMail();
-      db = Store.empty(); persist(); applyTheme(); render(); setupForm(true);
-    }
-  },
+  trash: () => trashSheet(),
+  wipe: () => wipeSheet(),
 };
 $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
   if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
@@ -1923,6 +2158,7 @@ $('#view').addEventListener('change', ev => {
 
 if (history.state && history.state.sheet) history.replaceState(null, ''); // reloaded with a sheet open
 try { const raw = JSON.parse(localStorage.getItem(STORE_KEY)); if (raw && (raw.version || 1) < DATA_VERSION) persist(); } catch (e) { /* nothing saved yet */ } // keep migrated data
+dropExpired();
 applyTheme();
 render();
 
@@ -1999,6 +2235,12 @@ if (appPlugin) {
   });
   appPlugin.addListener('resume', onAppResume);
 }
+// Tapping a reminder opens Home, where the item can be confirmed.
+nativePlugin('LocalNotifications')?.addListener('localNotificationActionPerformed', () => { if ($('#sheet').hidden) { ui.tab = 'home'; render(); window.scrollTo(0, 0); } });
+syncReminders();
+// Left open overnight: show what became due today.
+let shownDay = today();
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; syncReminders(); if (shownDay !== today()) { shownDay = today(); render(); } });
 checkForUpdate();
 // The Android app ships its files inside the APK, so it needs no service worker.
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {

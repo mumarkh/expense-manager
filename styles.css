@@ -147,6 +147,10 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .btn { border: 0; border-radius: 12px; padding: 12px 16px; background: var(--fill); color: #fff; font-weight: 600; width: 100%; }
 .btn.secondary { background: var(--brand-soft); color: var(--brand); }
 .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+.btn.danger.solid { background: #c93a3a; border-color: #c93a3a; color: #fff; }
+.btn.danger.solid:disabled { opacity: .45; }
+.danger-zone { border-color: var(--danger); }
+.danger-zone h2 { color: var(--danger); }
 .btn.small { width: auto; padding: 8px 12px; font-size: .85rem; }
 .btn-row { display: flex; gap: 8px; margin-top: 10px; }
 .btn-row .btn { flex: 1; }
@@ -309,3 +313,12 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .theme-tile .pat { display: block; height: 52px; border-radius: 12px; margin-bottom: 4px; }
 .theme-tile[aria-pressed="true"] { font-weight: 700; }
 .theme-tile[aria-pressed="true"] .pat { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text); }
+
+/* Recurring entries: what is due, on Home */
+.due-card { border-color: var(--brand); background: linear-gradient(160deg, var(--brand-soft), var(--card) 70%); }
+.due-card h2 { margin: 0; }
+.due-card .entry-name { font-size: 1rem; }
+.due-card .right .btn { margin-top: 5px; padding: 7px 14px; }
+.due-foot { border-top: 1px solid var(--line); padding-top: 10px; }
+.due-card.calm { border-color: var(--line); background: var(--card); padding: 10px 14px; }
+.due-card.calm .due-foot { border-top: 0; padding-top: 0; }

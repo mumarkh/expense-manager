@@ -9,11 +9,13 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Every entry starts with the account: money in (salary, transfer received, lent money returned, committee payout, other) or money out (ATM withdrawal to cash, POS or online purchase, transfer payment, lending, committee installment, investment, move to own account)
 - Saved each month = income − spending, split into what stayed in accounts, committees, lending and investments
 - Lending ledger per person with write-off; committees with installments, payout turn and what is still owed
+- Recurring entries (rent, bills, salary, committee installments, investments): set up once, confirmed when due, with phone notifications in the Android app
 - Weekly / monthly / yearly reports by category, payment method and account
 - Investments with manually updated values, marked Growing / Stagnant / Losing
 - Monthly account statement by email (optional, see below)
 - App themes: gradient colours (eight ready-made, or your own pair) with an optional pattern, in light and dark
 - JSON backup and restore
+- *Recently deleted* in Settings: deleted items can be restored for 30 days. *Delete all data* asks you to type DELETE and keeps a full copy there first
 
 ## Tech
 Plain HTML, CSS and JavaScript, no build step. Data in `localStorage`. `sw.js` caches the app for offline use (bump `CACHE` on each release). The same files are also packaged as an Android app with Capacitor (see below).
@@ -41,6 +43,7 @@ On the 1st of each month (between 8 and 9 am) an account statement for the month
 - **Money logic** (`tests/money.test.js`): balances, ATM withdrawals, own transfers, savings, lending and write-offs, committees, investments, net worth, week/month/year edges, and the v1 → v2 data migration.
 - **Boundary values** (`tests/boundaries.test.js`): zero, negative, decimal, huge and malformed amounts; empty and very long text; leap days and impossible dates; malformed or oversized backup files; 5,000 entries; full phone storage.
 - **Monthly statement** (`tests/statement.test.js`, `tests/statement-mail.test.js`): figures, connecting, syncing, and the Google script run against stand-ins for Google's services.
+- **Deleting** (`tests/deleting.test.js`): typed confirmation, the 30-day limit, restoring items with what they belong to, and full copies when space runs out.
 - **Security** (`tests/security.test.js`): script injection (XSS) through every text field and through backup files, SQL-style payloads, prototype pollution, the content security policy, no third-party code, and the service worker's scope.
 
 They run on GitHub Actions on every push to `main`.
