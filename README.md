@@ -12,6 +12,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Recurring entries (rent, bills, salary, committee installments, investments): set up once, confirmed when due, with phone notifications in the Android app
 - Weekly / monthly / yearly reports by category, payment method and account
 - Investments with manually updated values, marked Growing / Stagnant / Losing
+- Monthly report as a PDF: *Reports → Month → Export as PDF*, to save or share (`report-pdf.js`)
 - Monthly account statement by email (optional, see below)
 - App themes: gradient colours (eight ready-made, or your own pair) with an optional pattern, in light and dark
 - JSON backup: save to the device, share a copy, restore after seeing what is in the file, and a reminder after 30 days without a backup (`backup.js`)
@@ -26,6 +27,7 @@ The `android/` folder is a [Capacitor](https://capacitorjs.com) project that bun
 - **Download:** the latest APK is always at https://github.com/mumarkh/expense-manager/releases/download/android-latest/expense-manager.apk. Open it on the phone and allow installing from that app when Android asks. Installing a newer APK updates the app and keeps your data.
 - **Build:** the *Android APK* workflow builds it on every push to `main` and publishes it to the `android-latest` release. Pull requests get the APK as a run artifact.
 - **Signing:** the repository secret `ANDROID_SIGNING` holds `<password>:<base64 keystore>`. Every release must use the same key, or Android refuses to update the installed app. Keep a copy of the keystore somewhere safe.
+- **Virus scan:** before publishing, the workflow has VirusTotal check the APK (`scripts/scan-apk.mjs`). If any antivirus program flags it, nothing is published. It needs the repository secret `VT_API_KEY`, a free key from virustotal.com; without it the release goes out unscanned, with a warning.
 - **Local build:** Node 24, JDK 21 and the Android SDK, then `npm install && npm run android:sync && cd android && ./gradlew assembleRelease`.
 - Data does not move between the browser version and the app by itself: use *Save backup* in one and *Restore backup* in the other. In the app, *Save backup* asks Android where to put the file (`BackupFilePlugin.java`) and *Share backup* opens the share sheet.
 - Android-only behaviour lives behind the `NATIVE` flag: the back button, and no service worker.
@@ -43,6 +45,7 @@ On the 1st of each month (between 8 and 9 am) an account statement for the month
 - **Money logic** (`tests/money.test.js`): balances, ATM withdrawals, own transfers, savings, lending and write-offs, committees, investments, net worth, week/month/year edges, and the v1 → v2 data migration.
 - **Boundary values** (`tests/boundaries.test.js`): zero, negative, decimal, huge and malformed amounts; empty and very long text; leap days and impossible dates; malformed or oversized backup files; 5,000 entries; full phone storage.
 - **Monthly statement** (`tests/statement.test.js`, `tests/statement-mail.test.js`): figures, connecting, syncing, and the Google script run against stand-ins for Google's services.
+- **Report PDF** (`tests/report-pdf.test.js`): figures, the comparison with the month before, saving and sharing.
 - **Deleting** (`tests/deleting.test.js`): typed confirmation, the 30-day limit, restoring items with what they belong to, and full copies when space runs out.
 - **Security** (`tests/security.test.js`): script injection (XSS) through every text field and through backup files, SQL-style payloads, prototype pollution, the content security policy, no third-party code, and the service worker's scope.
 
