@@ -151,8 +151,13 @@ function moveOn(r) { r.next = nextAfter(r, r.next); delete r.snooze; }
 
 /** Called when an entry is deleted: if it was the latest confirmation, the item becomes due again. */
 function undoSettled(e) {
-  const r = db.recurring.find(x => x.id === e.recurringId);
+  const r = everyRecurring().find(x => x.id === e.recurringId);
   if (r && e.recurringDue && nextAfter(r, e.recurringDue) === r.next) r.next = e.recurringDue;
+}
+/** Called when a deleted entry is restored: what it paid is no longer due. */
+function redoSettled(e) {
+  const r = everyRecurring().find(x => x.id === e.recurringId);
+  if (r && e.recurringDue === r.next) moveOn(r);
 }
 
 let lastPaidTap = 0;
@@ -367,9 +372,9 @@ function recurringForm(existing) {
         const top = s.scrollTop;
         draw(s); s.scrollTop = top;
       } else if ('del' in b.dataset) {
-        if (!confirm(`Stop and delete "${existing.name}"? Entries already recorded stay in your history.`)) return;
-        db.recurring = db.recurring.filter(x => x.id !== existing.id);
-        persist(); closeSheet(); render(); toast('Deleted');
+        if (!confirm(`Stop and delete "${existing.name}"? Entries already recorded stay in your history. ${CAN_RESTORE}`)) return;
+        moveToTrash('recurring', existing);
+        persist(); closeSheet(); render(); toast('Moved to Recently deleted');
       } else if ('close' in b.dataset) closeSheet();
     };
     s.onsubmit = ev => {
