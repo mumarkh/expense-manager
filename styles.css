@@ -518,3 +518,21 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
   body:has(#view .page-foot):has(#view input:focus) .tabs { display: none; }
   body:has(#view input:focus) .page-foot { bottom: 0; }
 }
+
+/* Large text set on the phone, see checkTextSize() in app.js */
+.big-text .cat-grid { grid-template-columns: repeat(3, 1fr); }
+.big-text .topbar-logo { display: none; }
+.big-text .topbar h1, .big-text .topbar-sub { white-space: normal; }
+.big-text .entry-name, .big-text .area-name, .big-text .cat-tile span { overflow-wrap: break-word; }
+.big-text .figures .amt { white-space: nowrap; }
+.big-text .form-row .l { width: 84px; }
+.huge-text { --tabs-h: 76px; }
+.huge-text .tabs button { font-size: .62rem; }
+.huge-text .cat-grid { grid-template-columns: repeat(2, 1fr); }
+.huge-text .figures { grid-template-columns: 1fr; }
+.huge-text .areas li, .huge-text #month-card li { flex-wrap: wrap; }
+.huge-text .list .row.between { flex-wrap: wrap; }
+.big-text .list .title { white-space: normal; }
+.huge-text .set-value { display: none; }
+.huge-text .set-name { flex: 1; min-width: 0; }
+.huge-text .money-total .amt { font-size: 1.45rem; white-space: nowrap; }

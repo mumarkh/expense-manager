@@ -932,6 +932,19 @@ window.addEventListener('scroll', () => {
   lastScroll = y;
 }, { passive: true });
 
+/** With large text on the phone, some rows get another layout (.big-text in styles.css). Measured, because Android enlarges text without telling the page. */
+function checkTextSize() {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;font-size:1rem;line-height:1';
+  probe.textContent = 'x'; document.body.append(probe);
+  const scale = probe.offsetHeight / 16; probe.remove();
+  document.documentElement.classList.toggle('big-text', scale >= 1.15);
+  document.documentElement.classList.toggle('huge-text', scale >= 1.45);
+}
+checkTextSize();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkTextSize(); });
+window.addEventListener('resize', checkTextSize);
+
 let shownPage = null; // the settings page now on screen
 function render() {
   ui.hasSecrets = false;
