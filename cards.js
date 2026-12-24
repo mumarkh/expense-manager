@@ -89,18 +89,18 @@ function payCardForm(id) {
   const b = cardBill(a), owed = cardOwed(a), from = moneyAccounts().filter(x => !x.closed);
   const last = from.find(x => x.id === db.settings.lastAccount) || from.find(x => x.kind === 'bank') || from[0];
   if (!last) { toast('Add a bank or cash account first'); return; }
-  const st = { how: b.left > 0.5 ? 'bill' : 'all', from: last.id, amount: '', date: today() };
+  const st = { how: b.left > 0.5 ? 'bill' : 'all', from: last.id, amount: '', date: today(), open: null };
   const amounts = { bill: b.left, all: owed };
   const plain = n => withCommas(String(round2(Math.max(0, n))));
   st.amount = plain(amounts[st.how]);
   const draw = s => {
+    const payer = accById(st.from);
     const hows = [...(b.left > 0.5 ? [['bill', `${b.left < b.amount - 0.5 ? 'Rest of the bill' : 'Last bill'}: ${money(b.left)}`]] : []), ['all', `All I owe: ${money(owed)}`], ['other', 'Other']];
     s.innerHTML = `<form autocomplete="off" novalidate>${sheetHead(`Pay ${esc(a.name)}`)}
       <div class="field"><label>How much</label><div class="chips">${hows.map(([k, name]) => `<button type="button" class="chip ${st.how === k ? 'active' : ''}" data-how="${k}" aria-pressed="${st.how === k}">${name}</button>`).join('')}</div></div>
       <label class="big-amount"><span>Rs</span><input id="k-amount" data-money inputmode="decimal" placeholder="0" value="${esc(st.amount)}" aria-label="Amount in PKR"></label>
-      <div class="field"><label>Pay from</label>${chipRow('from', from, st.from)}</div>
-      <div class="field"><label for="k-date">Date</label><input type="date" id="k-date" value="${esc(st.date)}"></div>
-      <p class="hint">Not counted as spending again: each purchase was counted on the day you made it.</p>
+      <div class="form-rows">${formRow(st.open, 'from', 'From', `${esc(payer.emoji || '')} ${esc(payer.name)}`, chipRow('from', from, st.from))}${dateRow('k-date', st.date)}</div>
+      <p class="hint" style="margin-top:12px">Not counted as spending again: each purchase was counted on the day you made it.</p>
       <div class="sheet-foot"><button class="btn" type="submit">Confirm paid</button></div></form>`;
   };
   openSheet('', s => {
@@ -110,7 +110,11 @@ function payCardForm(id) {
       const t = ev.target.closest('button'); if (!t) return;
       if ('close' in t.dataset) { askCloseSheet(); return; }
       if (t.dataset.how) { read(); st.how = t.dataset.how; if (st.how !== 'other') st.amount = plain(amounts[st.how]); else st.amount = ''; draw(s); if (st.how === 'other') s.querySelector('#k-amount').focus(); }
-      else if (t.dataset.set) { read(); st.from = t.dataset.v; draw(s); }
+      else if (t.dataset.set || t.dataset.open) {
+        read(); if (t.dataset.set) st.from = t.dataset.v;
+        st.open = t.dataset.open && !st.open ? 'from' : null;
+        draw(s); s.querySelector('[data-open]').focus({ preventScroll: true });
+      }
     };
     s.onsubmit = ev => {
       ev.preventDefault(); read();

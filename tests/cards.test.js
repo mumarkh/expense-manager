@@ -119,3 +119,17 @@ test('History of all accounts keeps card purchases apart from money out, and the
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('paying a bill uses the same rows as a new entry', async () => {
+  const { page, context, errors } = await openApp(withCard([buy(15200, '2026-12-05')], { payDay: 24 }), at);
+  await page.evaluate(() => payCardForm('cc'));
+  const rows = async () => (await page.$$eval('#sheet .form-row', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim())));
+  assert.deepEqual(await rows(), ['From 🏦 HBL', 'Date Today']);
+  await page.click('#sheet [data-open]'); await page.click('#sheet [data-set][data-v="cash"]');
+  await page.fill('#k-date', '2026-12-21');
+  assert.deepEqual(await rows(), ['From 💵 CASH', 'Date Yesterday']);
+  await page.click('#sheet [type=submit]');
+  assert.deepEqual(await page.evaluate(() => { const e = db.entries.at(-1); return [e.accountId, e.toAccountId, e.date]; }), ['cash', 'cc', '2026-12-21']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -197,7 +197,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .field input, .field select, .field textarea {
   width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
 }
-.amount-input { font-size: 2rem !important; font-weight: 700; text-align: center; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 8px 12px; font-size: .85rem; }
 .chip.active { background: var(--fill); background-origin: border-box; color: #fff; border-color: transparent; }
@@ -396,7 +396,7 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .form-row input.grow:focus { outline: 0; }
 .form-row:focus-within { box-shadow: 0 2px 0 -1px var(--brand); }
 /* The date box lies invisibly over its row, so a tap anywhere on the row opens the phone's calendar */
-.form-row #f-date { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; }
+.form-row input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; }
 .form-choices { padding: 10px 0; border-bottom: 1px solid var(--line); }
 
 /* Undo in the message at the bottom */

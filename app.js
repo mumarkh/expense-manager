@@ -1491,6 +1491,9 @@ function spendDetail(q) {
 /** A setting on one line of a form; `open` is the key of the row whose choices are showing. */
 const formRow = (open, key, label, value, choices) => `<button type="button" class="form-row" data-open="${key}" aria-expanded="${open === key}"><span class="l">${label}</span><span class="grow title">${value}</span><span class="chev muted">${ICON.chevron}</span></button>
     ${open === key ? `<div class="form-choices">${choices}</div>` : ''}`;
+const dateText = d => (d === today() ? 'Today' : d === isoDate(addDays(new Date(), -1)) ? 'Yesterday' : isValidDate(d) ? prettyDate(d) : 'Choose a date');
+/** A date on one line of a form. Its words are kept up to date by the listeners on #sheet. */
+const dateRow = (id, value) => `<label class="form-row"><span class="l">Date</span><span class="grow title" data-datetext>${esc(dateText(value))}</span><span class="chev muted">${ICON.chevron}</span><input type="date" id="${id}" value="${esc(value)}" aria-label="Date"></label>`;
 const chipRow = (field, items, selected) => `<div class="chips">${items.map(x => `<button type="button" class="chip ${x.id === selected ? 'active' : ''}" data-set="${field}" data-v="${esc(x.id)}">${x.emoji ? esc(x.emoji) + ' ' : ''}${esc(x.name)}</button>`).join('')}</div>`;
 
 /* ----- Add / edit an entry ----- */
@@ -1593,8 +1596,6 @@ function entryForm(existing, preset = {}) {
         ${on ? targetHtml() : ''}</li>`;
     }).join('')}</ul>`;
   };
-  const dateText = d => (d === today() ? 'Today' : d === isoDate(addDays(new Date(), -1)) ? 'Yesterday' : isValidDate(d) ? prettyDate(d) : 'Choose a date');
-
   const budgetText = () => (st.mode === 'spent' ? budgetNote(st) : '');
   const showBudgetNote = s => { s.querySelector('#f-budget').innerHTML = budgetText(); };
 
@@ -1613,7 +1614,7 @@ function entryForm(existing, preset = {}) {
       <div class="form-rows">
         ${formRow(st.open, 'account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts).filter(a => !isCard(a) || st.mode === 'spent' || st.action === 'atm'), st.accountId))}
         ${st.mode === 'spent' && methods.length > 1 ? formRow(st.open, 'method', 'Paid by', esc(METHOD_LABEL[act.method]), chipRow('action', methods, st.action)) : ''}
-        <label class="form-row"><span class="l">Date</span><span class="grow title" id="f-datetext">${esc(dateText(st.date))}</span><span class="chev muted">${ICON.chevron}</span><input type="date" id="f-date" value="${esc(st.date)}" aria-label="Date"></label>
+        ${dateRow('f-date', st.date)}
         <label class="form-row"><span class="l">Note</span><input id="f-note" class="grow" value="${esc(st.note)}" placeholder="Optional, e.g. Imtiaz" maxlength="120"></label>
       </div>
       ${existing ? '<button type="button" class="btn danger" data-del style="margin-top:14px">Delete entry</button>' : ''}
@@ -1633,9 +1634,8 @@ function entryForm(existing, preset = {}) {
   openSheet('', s => {
     draw(s);
     if (!existing) setTimeout(() => s.querySelector('#f-amount')?.focus(), 50);
-    s.oninput = ev => { if (ev.target.id === 'f-date') s.querySelector('#f-datetext').textContent = dateText(ev.target.value); capture(s); showBudgetNote(s); };
+    s.oninput = ev => { capture(s); showBudgetNote(s); };
     s.onclick = ev => {
-      if (ev.target.id === 'f-date') { try { ev.target.showPicker(); } catch (e) { /* the browser opens it itself */ } return; }
       const b = ev.target.closest('button');
       if (!b) return;
       const { set, v, open } = b.dataset;
@@ -2335,6 +2335,10 @@ $('#close-app').addEventListener('click', () => {
 });
 $('#sheet-backdrop').addEventListener('click', () => askCloseSheet());
 $('#sheet').addEventListener('click', ev => { if (ev.target.closest('[data-eye]')) toggleAmounts(); });
+// Date rows of the forms (dateRow): a tap anywhere opens the calendar, and the row says the date in words.
+const isDateRow = el => el.matches('.form-row input[type=date]');
+$('#sheet').addEventListener('click', ev => { if (isDateRow(ev.target)) { try { ev.target.showPicker(); } catch (e) { /* the browser opens it itself */ } } });
+$('#sheet').addEventListener('input', ev => { if (isDateRow(ev.target)) ev.target.closest('.form-row').querySelector('[data-datetext]').textContent = dateText(ev.target.value); });
 $('#sheet').addEventListener('input', ev => { sheetTyped = true; if ('money' in ev.target.dataset) commaInput(ev.target); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) askCloseSheet(); });
 
