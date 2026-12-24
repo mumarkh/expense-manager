@@ -85,13 +85,10 @@ button { cursor: pointer; }
 .money-card { background: linear-gradient(160deg, var(--brand-soft), var(--card) 55%); }
 .money-label { font-size: .85rem; color: var(--muted); font-weight: 600; }
 .money-total { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; }
-.money-total .amt { font-size: 1.85rem; font-weight: 800; }
+.money-total .amt { white-space: normal; overflow-wrap: anywhere; min-width: 0; font-size: 1.85rem; font-weight: 800; }
 .amt.masked { letter-spacing: .08em; color: var(--muted); }
-.eye { flex: none; width: 34px; height: 34px; border-radius: 10px; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; padding: 0; }
-.eye:active { background: var(--bg); }
-.eye[aria-pressed="true"] { color: var(--brand); }
 .chev { display: grid; place-items: center; transition: transform .2s; }
-.bank-group.open .chev { transform: rotate(180deg); }
+.bank-group.open .chev, .fold.open .chev { transform: rotate(180deg); }
 .list li.bank-sub { display: block; padding: 0 0 0 18px; border-left: 3px solid var(--brand-soft); margin-left: 16px; }
 .bank-sub .list li { padding: 8px 0; }
 
@@ -110,10 +107,10 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .bad { color: var(--danger); }
 .warn { color: var(--warn); }
 
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .stat { background: var(--bg); border-radius: 10px; padding: 10px; }
 .stat .label { font-size: .8rem; color: var(--muted); }
-.stat .value { font-size: 1.15rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.stat .value { overflow-wrap: anywhere; font-size: 1.15rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .stat.big { grid-column: span 2; }
 .stat.big .value { font-size: 1.6rem; }
 
@@ -409,3 +406,20 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .area-label { margin: 16px 0 0; }
 .area-name { min-width: 0; overflow-wrap: anywhere; }
 .area-share { width: 36px; text-align: right; }
+
+/* Reports tabs and Savings */
+.big-figure.neg { color: var(--danger); }
+.rep-tabs { flex-wrap: nowrap; margin-bottom: 12px; }
+.rep-tabs .chip { flex: 1; min-height: 48px; padding: 0 8px; }
+#view > .seg button { min-height: 48px; font-size: .95rem; }
+.areas { margin-top: 8px; }
+.section { padding: 2px 14px; }
+.section .grow { overflow-wrap: anywhere; }
+.section .card-top { margin: 0; }
+.section .empty { padding: 8px 0 18px; }
+.money-card .split { margin: 0 0 12px; background: var(--line); }
+.figures .label i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+.own-acc, .split > .own-acc { background: var(--brand); }
+.own-inv, .split > .own-inv { background: #4f7cff; }
+.own-com, .split > .own-com { background: #d4a017; }
+.own-lend, .split > .own-lend { background: #8e5cd9; }

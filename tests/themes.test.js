@@ -55,7 +55,7 @@ test('with a theme chosen, only its row in Settings opens the theme picker', asy
       await page.click(`.tabs button[data-tab="${tab}"]`);
       // Tap everything that has no action of its own: headings, plain text, card edges, the page itself.
       const opened = await page.evaluate(() => {
-        const names = Object.keys(VIEW_ACTIONS).concat('reveal', 'banks').map(k => `[data-${k}]`).join(',');
+        const names = Object.keys(VIEW_ACTIONS).concat('banks').map(k => `[data-${k}]`).join(',');
         const view = document.querySelector('#view');
         for (const el of [view, ...view.querySelectorAll('*')]) {
           const own = el.closest(names);
