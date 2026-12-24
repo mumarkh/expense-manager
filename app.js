@@ -1130,7 +1130,7 @@ const SETTINGS_PAGES = {
         <ul class="list" style="margin-top:6px">${db.categories.map(c => `
           <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${esc(c.emoji)}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
       </div>` },
-  backup: { title: 'Backup', html: () => backupCard() },
+  backup: { title: 'Backup', html: () => driveCard() + backupCard() },
   statement: { title: 'Monthly statement', html: () => statementCard() },
   app: { title: updater ? 'App updates' : 'Install on your phone', html: () => (updater ? updateSettingsCard() : `<div class="card">
         <p class="small muted" style="margin:0"><b>Android (Chrome):</b> menu ⋮ → <i>Install app</i> or <i>Add to Home screen</i>.<br>
@@ -2176,7 +2176,7 @@ function wipeSheet() {
   typeToDelete({
     title: 'Delete all data',
     body: `
-      <p>This removes everything in the app: <b>${counts}</b>, your categories and your theme.${statementMail ? ' The monthly statement email is switched off too, and has to be set up again.' : ''}</p>
+      <p>This removes everything in the app: <b>${counts}</b>, your categories and your theme.${statementMail ? ' The monthly statement email is switched off too, and has to be set up again.' : ''}${driveBackup ? ' The copies in your Google Drive stay there.' : ''}</p>
       <p class="small muted">A copy is kept in Recently deleted for ${KEEP_DAYS} days. It is lost if you uninstall the app or clear its storage, so save a backup file as well.</p>
       <button type="button" class="btn secondary" data-savefile style="margin-bottom:14px">Save a backup file first</button>`,
     button: 'Delete all data',
@@ -2264,6 +2264,9 @@ const VIEW_ACTIONS = {
   searchfilter: () => filterSheet(),
   searchmore: () => { ui.search.shown += SEARCH_PAGE; render(); },
   unfilter: v => clearFilter(v),
+  drivesetup: () => driveForm(),
+  drivenow: () => driveNow(),
+  drivelater: () => driveLater(),
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
