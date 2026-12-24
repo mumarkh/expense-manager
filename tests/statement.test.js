@@ -80,8 +80,13 @@ test('spending shows as blocks, four to a row, with neighbours in different shad
     return { note: s.note, blocks: s.blocks, dark: blockRows(s.blocks).map(row => row.map(b => b && b.dark)), pdf: statementPdf(l), html: statementHtml(l) };
   });
   assert.equal(r.note, 'Total spent 100,000');
-  assert.deepEqual(r.blocks.map(b => [b.value, b.sub]), [['60,000', '60%'], ['25,000', '25%'], ['10,000', '10%'], ['4,900', '5%'], ['100', 'under 1%']]);
+  assert.deepEqual(r.blocks.map(b => [b.value, b.sub]), [['60,000', '60%'], ['25,000', '25%'], ['10,000', '10%'], ['4,900', '5%'], ['100', '<1%']]);
   assert.deepEqual(r.dark, [[true, false, true, false], [false, null, null, null]]);
   for (const b of r.blocks) assert.ok(r.pdf.includes(`(${b.label.replace(/[()]/g, '\\$&')}) Tj`) && r.html.includes(b.label.replace('&', '&amp;')), b.label);
+  // The share is large and bold at the side, on the level of the name and amount.
+  const at = t => { const m = r.pdf.match(new RegExp(`/(F\\d) ([\\d.]+) Tf [\\d. ]+ rg ([\\d.]+) ([\\d.]+) Td \\(${t}\\) Tj`)); return { font: m[1], size: +m[2], x: +m[3], y: +m[4] }; };
+  const share = at('60%'), amount = at('60,000'), name = at('Home \\\\\\(general\\\\\\)');
+  assert.deepEqual([share.font, share.size], ['F2', 18]);
+  assert.ok(share.x > amount.x + 40 && share.y < name.y && share.y >= amount.y - 1, JSON.stringify({ share, amount, name }));
   await context.close();
 });
