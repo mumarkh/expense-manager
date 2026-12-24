@@ -264,18 +264,20 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
 .figures .label { font-size: .82rem; color: var(--muted); }
 .figures .amt { font-size: 1.08rem; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
-.days { padding: 0; overflow: hidden; }
+.days .day, .days.card { padding: 0; overflow: hidden; }
 .days-head { display: flex; justify-content: space-between; align-items: center; margin: 0 4px; font-size: .88rem; }
-.day + .day { border-top: 1px solid var(--line); }
+/* Each day is its own card under a coloured heading, open or closed, so a date never looks like one more entry. */
+.day.card { margin-bottom: 10px; }
 .day h2 { margin: 0; font-size: 1rem; }
-.day .day-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 8px 14px; border: 0; background: none; text-align: left; }
-.day.open .day-line { background: var(--brand-soft); }
+.day .day-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 8px 14px; border: 0; border-left: 5px solid var(--brand); background: var(--brand-soft); text-align: left; }
 .day .day-line:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .day-date, .day-count { display: block; }
-.day-date { font-weight: 700; }
+.day-date { font-weight: 700; color: var(--brand); font-size: 1.08rem; }
 .day-count { font-size: .82rem; font-weight: 400; color: var(--muted); }
 .day .day-total { font-size: .95rem; font-weight: 700; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .day .day-total span { display: block; }
+.day .day-total .good { color: color-mix(in srgb, var(--good) 75%, var(--text)); } /* readable on the tint */
+.day .day-count { color: color-mix(in srgb, var(--muted) 85%, var(--text)); }
 .day.open .chev { transform: rotate(180deg); }
 .day .list { padding: 0 14px; }
 /* Search results: one plain line per month */
