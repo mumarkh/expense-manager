@@ -802,9 +802,10 @@ function spendingCompareCard(kind, c) {
 
 // Balances start hidden on every launch; one eye (top bar, or next to the total) shows or hides them all.
 const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date(),
-  showAmounts: false, hasSecrets: false, banksOpen: false };
+  showAmounts: false, hasSecrets: false, banksOpen: false,
+  settingsPage: null }; // a key of SETTINGS_PAGES, or null for the list
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
-const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'Lending, committees and investments', settings: 'Accounts, theme and backup' };
+const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'Lending, committees and investments', settings: 'Your money, data and app' };
 // Icons are CSS masks (see .ic in styles.css), so views hold no <svg> elements.
 const ICON = { eye: '<i class="ic ic-eye"></i>', eyeOff: '<i class="ic ic-eye-off"></i>', close: '<i class="ic ic-close"></i>', chevron: '<i class="ic ic-chev"></i>' };
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -820,8 +821,10 @@ const eyeButton = (attrs = '', cls = 'eye') => `<button type="button" class="${c
 function toggleAmounts(show = !ui.showAmounts) { ui.showAmounts = show; render(); }
 
 function renderTopbar() {
-  $('#title').textContent = ui.tab === 'home' ? greeting() : TITLES[ui.tab];
-  $('#subtitle').textContent = ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
+  const inPage = ui.tab === 'settings' && ui.settingsPage;
+  $('#back').hidden = !inPage; $('.topbar-logo').hidden = !!inPage;
+  $('#title').textContent = ui.tab === 'home' ? greeting() : inPage ? SETTINGS_PAGES[ui.settingsPage].title : TITLES[ui.tab];
+  $('#subtitle').textContent = inPage ? 'Settings' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
   const eye = $('#eye-all');
   eye.hidden = !ui.hasSecrets;
   eye.innerHTML = ui.showAmounts ? ICON.eyeOff : ICON.eye;
@@ -833,6 +836,7 @@ function render() {
   ui.hasSecrets = false;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   $('#view').innerHTML = VIEWS[ui.tab]();
+  $('#fab').hidden = ui.tab === 'settings'; // it would cover the last rows
   renderTopbar();
 }
 
@@ -1038,49 +1042,82 @@ const VIEWS = {
       </div>`;
   },
 
-  settings() {
-    return `
+  settings: () => (ui.settingsPage ? SETTINGS_PAGES[ui.settingsPage].html() : settingsList()),
+};
+
+/* ---------------- Settings ---------------- */
+
+// The first screen is a short list: one row per subject, with its current state on the right.
+// A row opens a page (data-page, below) or a sheet of its own. To add a setting, put it on the
+// page it belongs to, or add a row to one of the groups.
+
+const SETTINGS_PAGES = {
+  accounts: { title: 'Accounts', html: () => `
       <div class="card">
-        <h2>Accounts</h2>
         <ul class="list">${db.accounts.map(a => `
           <li class="tap" data-acct="${esc(a.id)}"><div class="emoji">${esc(a.emoji)}</div>
-            <div class="grow"><div class="title">${esc(a.name)}${a.closed ? ' <span class="small muted">(closed)</span>' : ''}</div><div class="small muted">${a.kind === 'cash' ? 'Cash' : 'Bank'} · starting balance ${money(a.opening || 0)}</div></div>
-            <span class="amt">${money(accountBalance(a.id))}</span><span class="muted">›</span></li>`).join('')}</ul>
+            <div class="grow"><div class="title">${esc(a.name)}${a.closed ? ' <span class="small muted">(closed)</span>' : ''}</div><div class="small muted">${a.kind === 'cash' ? 'Cash' : 'Bank'} · started with ${secretText(a.opening || 0)}</div></div>
+            ${secret(accountBalance(a.id))}<span class="muted">›</span></li>`).join('')}</ul>
         <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
         <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Setup again</button></div>
-      </div>
-      ${recurringCard()}
+      </div>` },
+  categories: { title: 'Expense categories', html: () => `
       <div class="card">
-        <h2>Expense categories</h2>
-        <ul class="list">${db.categories.map(c => `
+        <button class="btn secondary" data-newcat>+ Add category</button>
+        <ul class="list" style="margin-top:6px">${db.categories.map(c => `
           <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${esc(c.emoji)}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
-        <button class="btn secondary" data-newcat style="margin-top:8px">+ Add category</button>
-      </div>
-      <div class="card">
-        <h2>App theme</h2>
-        <ul class="list"><li class="tap" data-theme><div class="theme-dot pat" data-pat="${currentTheme().pattern}" style="${gradientOf(currentTheme())}"></div>
-          <div class="grow"><div class="title">${themeName(currentTheme())}</div><div class="small muted">Colours and pattern</div></div><span class="muted">›</span></li></ul>
-      </div>
-      ${backupCard()}
-      ${statementCard()}
-      ${updater ? updateSettingsCard() : `<div class="card">
-        <h2>Install on your phone</h2>
+      </div>` },
+  backup: { title: 'Backup', html: () => backupCard() },
+  statement: { title: 'Monthly statement', html: () => statementCard() },
+  app: { title: updater ? 'App updates' : 'Install on your phone', html: () => (updater ? updateSettingsCard() : `<div class="card">
         <p class="small muted" style="margin:0"><b>Android (Chrome):</b> menu ⋮ → <i>Install app</i> or <i>Add to Home screen</i>.<br>
         <b>iPhone (Safari):</b> Share button → <i>Add to Home Screen</i>.</p>
-      </div>`}
-      <div class="card">
-        <h2>Recently deleted</h2>
-        <ul class="list"><li class="tap" data-trash><div class="emoji">🗑️</div>
-          <div class="grow"><div class="title">${trashCountText()}</div><div class="small muted">Kept for ${KEEP_DAYS} days, then removed for good</div></div><span class="muted">›</span></li></ul>
-      </div>
-      <div class="card danger-zone">
-        <h2>Danger zone</h2>
-        <p class="small muted" style="margin-top:0">Deletes every account, entry, committee and investment on this device. You will be asked to type DELETE.</p>
-        <button class="btn danger" data-wipe>Delete all data…</button>
-      </div>
-      <p class="small muted" style="text-align:center">Expense Manager · v2</p>`;
-  },
+      </div>`) },
 };
+
+function settingsList() {
+  /** `icon` is an emoji or ready-made HTML; `value` is the state shown on the right. */
+  const row = (attr, icon, title, value = '', cls = '') => `
+          <li><button type="button" class="set-row ${cls}" ${attr}>${icon.startsWith('<') ? icon : `<span class="emoji">${icon}</span>`}
+            <span class="set-name">${title}</span><span class="set-value">${value}</span><span class="muted">›</span></button></li>`;
+  const group = (title, rows) => `
+      <h2 class="set-head">${title}</h2>
+      <div class="card set-card"><ul class="list">${rows.join('')}</ul></div>`;
+  const theme = currentTheme(), open = db.accounts.filter(a => !a.closed).length, recurring = activeRecurring().length;
+  const backedUp = BackupLog.get().at, deleted = trashCount();
+  const newVersion = UPDATE_STATES.includes(upd.state) && upd.info;
+  return group('Money', [
+    row('data-page="accounts"', '🏦', 'Accounts', open),
+    row('data-page="categories"', '🏷️', 'Expense categories', db.categories.length),
+    row('data-recurring', '🔁', 'Recurring entries', recurring || 'None'),
+  ]) + group('Your data', [
+    row('data-page="backup"', '🛟', 'Backup', backedUp ? agoText(daysSince(backedUp)) : 'None yet'),
+    row('data-page="statement"', '📧', 'Monthly statement', !statementMail ? 'Off' : mailError ? '<span class="bad">Problem</span>' : 'On'),
+    row('data-trash', '♻️', 'Recently deleted', deleted || 'Empty'),
+    row('data-wipe', '🗑️', 'Delete all data', '', 'bad'),
+  ]) + group('App', [
+    row('data-theme', `<span class="theme-dot pat" data-pat="${theme.pattern}" style="${gradientOf(theme)}"></span>`, 'App theme', themeName(theme)),
+    updater ? row('data-page="app"', '⬆️', 'App updates', newVersion ? '<span class="badge growing">New version</span>' : esc(upd.current))
+      : row('data-page="app"', '📲', 'Install on your phone'),
+  ]);
+}
+
+// Like an open sheet, a settings page owns one browser history entry, so the phone's back gesture returns to the list.
+function openSettingsPage(page) {
+  if (!SETTINGS_PAGES[page]) return;
+  ui.settingsPage = page;
+  if (!(history.state && history.state.page)) history.pushState({ page: true }, '');
+  render(); window.scrollTo(0, 0);
+}
+function closeSettingsPage() { ui.settingsPage = null; render(); window.scrollTo(0, 0); }
+/** Shows a tab from its top, leaving any settings page. */
+function showTab(tab) {
+  if (ui.settingsPage) {
+    ui.settingsPage = null;
+    if (history.state && history.state.page) { ownBackPending = true; history.back(); }
+  }
+  ui.tab = tab; render(); window.scrollTo(0, 0);
+}
 
 /* ---------------- App updates (Android) ---------------- */
 
@@ -1118,7 +1155,6 @@ function updateSettingsCard() {
   }[upd.state] || (UPDATE_STATES.includes(upd.state) && upd.info ? `Version ${esc(upd.info.versionName)} is available.` : '');
   return `
       <div class="card">
-        <h2>App updates</h2>
         <div class="row between small"><span class="muted">Installed version</span><span>${esc(upd.current || '…')}</span></div>
         ${status ? `<p class="small ${upd.state === 'error' ? 'bad' : 'muted'}">${status}</p>` : ''}
         <div class="btn-row">${UPDATE_STATES.includes(upd.state)
@@ -1183,7 +1219,7 @@ function onAppResume() {
 // so closing it brings the list back instead of closing everything.
 let sheetParent = null;
 // An open sheet owns one browser history entry, so the phone's back gesture closes it instead of leaving the app.
-let sheetPopPending = false;
+let ownBackPending = false;
 function openSheet(html, onMount) {
   const s = $('#sheet');
   if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
@@ -1201,14 +1237,16 @@ function closeSheet(fromBack = false) {
   const parent = sheetParent;
   sheetParent = null;
   if (parent) { parent(); return; }
-  if (!fromBack && history.state && history.state.sheet) { sheetPopPending = true; history.back(); }
+  if (!fromBack && history.state && history.state.sheet) { ownBackPending = true; history.back(); }
 }
 window.addEventListener('popstate', () => {
-  if (sheetPopPending) {
-    // Our own history.back() after closing a sheet in code. If another sheet opened meanwhile, give it an entry.
-    sheetPopPending = false;
+  if (ownBackPending) {
+    // Our own history.back() after closing a sheet or settings page in code. If another opened meanwhile, give it an entry.
+    ownBackPending = false;
+    if (ui.settingsPage && !(history.state && history.state.page)) history.pushState({ page: true }, '');
     if (!$('#sheet').hidden) history.pushState({ sheet: true }, '');
   } else if (!$('#sheet').hidden) closeSheet(true);
+  else if (ui.settingsPage) closeSettingsPage();
 });
 
 /* ----- Spending list behind a category, payment method or account ----- */
@@ -1915,10 +1953,7 @@ function restoreCopy(copy) {
 }
 
 const entriesText = n => `${n} ${n === 1 ? 'entry' : 'entries'}`;
-function trashCountText() {
-  const n = db.trash.filter(stillKept).length + SafetyCopies.all().length;
-  return n ? `${n} ${n === 1 ? 'item' : 'items'} you can restore` : 'Nothing deleted';
-}
+const trashCount = () => db.trash.filter(stillKept).length + SafetyCopies.all().length;
 
 /** Icon, name and small line for a deleted item. */
 function trashLabel({ kind, item }) {
@@ -2029,10 +2064,12 @@ function wipeSheet() {
 
 document.querySelector('.tabs').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-tab]');
-  if (b) { ui.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }
+  if (b) showTab(b.dataset.tab);
 });
 $('#fab').addEventListener('click', () => entryForm(null));
 $('#eye-all').addEventListener('click', () => toggleAmounts());
+$('#back').innerHTML = ICON.chevron;
+$('#back').addEventListener('click', () => showTab('settings'));
 $('#close-app').innerHTML = ICON.close;
 // Hide every amount again when the app goes to the background.
 document.addEventListener('visibilitychange', () => { if (document.hidden && ui.showAmounts) toggleAmounts(false); });
@@ -2052,7 +2089,7 @@ const VIEW_ACTIONS = {
     spendDetail({ by: v.slice(0, i), key: v.slice(i + 1), kind: home ? 'month' : ui.reportKind, anchor: home ? new Date() : new Date(ui.reportAnchor) });
   },
   seeall: () => { ui.reportBar = null; ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); $('#where-money')?.scrollIntoView(); },
-  go: v => { ui.tab = v; render(); window.scrollTo(0, 0); },
+  go: v => showTab(v),
   accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
   histacc: v => { ui.historyAcc = v; render(); },
   hist: v => { ui.historyAnchor = shiftAnchor('month', ui.historyAnchor, Number(v)); render(); },
@@ -2066,6 +2103,7 @@ const VIEW_ACTIONS = {
   new: v => entryForm(null, { action: v }),
   newcom: () => committeeForm(),
   newinv: () => investmentForm(),
+  page: v => openSettingsPage(v),
   acct: v => accountForm(db.accounts.find(a => a.id === v)),
   newacct: () => accountForm(),
   setup: () => setupForm(false),
@@ -2090,7 +2128,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-reportpdf],[data-export],[data-share],[data-backuplater],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-page],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-reportpdf],[data-export],[data-share],[data-backuplater],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
   if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
@@ -2100,7 +2138,7 @@ $('#view').addEventListener('change', ev => {
 
 /* ---------------- Start ---------------- */
 
-if (history.state && history.state.sheet) history.replaceState(null, ''); // reloaded with a sheet open
+if (history.state && (history.state.sheet || history.state.page)) history.replaceState(null, ''); // reloaded with a sheet or settings page open
 try { const raw = JSON.parse(localStorage.getItem(STORE_KEY)); if (raw && (raw.version || 1) < DATA_VERSION) persist(); } catch (e) { /* nothing saved yet */ } // keep migrated data
 dropExpired();
 applyTheme();
@@ -2174,13 +2212,14 @@ const appPlugin = nativePlugin('App');
 if (appPlugin) {
   appPlugin.addListener('backButton', () => {
     if (!$('#sheet').hidden) closeSheet();
-    else if (ui.tab !== 'home') { ui.tab = 'home'; render(); window.scrollTo(0, 0); }
+    else if (ui.settingsPage) showTab('settings');
+    else if (ui.tab !== 'home') showTab('home');
     else appPlugin.exitApp();
   });
   appPlugin.addListener('resume', onAppResume);
 }
 // Tapping a reminder opens Home, where the item can be confirmed.
-nativePlugin('LocalNotifications')?.addListener('localNotificationActionPerformed', () => { if ($('#sheet').hidden) { ui.tab = 'home'; render(); window.scrollTo(0, 0); } });
+nativePlugin('LocalNotifications')?.addListener('localNotificationActionPerformed', () => { if ($('#sheet').hidden) showTab('home'); });
 syncReminders();
 // Left open overnight: show what became due today.
 let shownDay = today();

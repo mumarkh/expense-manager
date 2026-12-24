@@ -39,7 +39,6 @@ function backupCard() {
   const log = BackupLog.get(), dev = deviceWord();
   const how = { saved: `saved on this ${dev}`, shared: 'shared', file: 'the file you restored' }[log.how];
   return `<div class="card" id="backup-card">
-        <h2>Backup</h2>
         <ul class="list"><li><div class="emoji">🛟</div><div class="grow">
           <div class="title">Last backup: ${log.at ? agoText(daysSince(log.at)) : 'none yet'}</div>
           <div class="small muted">${log.at ? `${fullDate(isoDate(new Date(log.at)))} · ${how}` : `${entriesText(db.entries.length)} on this ${dev}`}</div></div></li></ul>

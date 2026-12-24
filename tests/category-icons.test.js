@@ -2,14 +2,14 @@
 // The category sheet offers a list of icons; typing a name suggests one until the user picks by hand.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, baseData, teardown, STORE_KEY } = require('./helpers');
+const { openApp, baseData, teardown, STORE_KEY, openSettings } = require('./helpers');
 
 after(teardown);
 
 test('new category: name suggests an icon, tapping one picks it, and it is saved', async () => {
   const { page, context, errors } = await openApp(baseData());
   try {
-    await page.click('.tabs button[data-tab="settings"]');
+    await openSettings(page, 'categories');
     await page.click('[data-newcat]');
     assert.ok(await page.locator('#sheet .icon-opt').count() >= 40, 'icon list shown');
     await page.fill('#c-name', 'Kids school');
@@ -33,7 +33,7 @@ test('new category: name suggests an icon, tapping one picks it, and it is saved
 test('editing a category keeps its icon and highlights it in the list', async () => {
   const { page, context, errors } = await openApp(baseData());
   try {
-    await page.click('.tabs button[data-tab="settings"]');
+    await openSettings(page, 'categories');
     await page.click('[data-cat="groceries"]');
     assert.equal(await page.locator('#sheet .icon-opt.active').getAttribute('title'), 'Groceries');
     await page.fill('#c-name', 'Fuel and food');

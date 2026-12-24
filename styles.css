@@ -77,7 +77,8 @@ button { cursor: pointer; }
 .icon-btn { flex: none; width: 40px; height: 40px; border-radius: 12px; border: 0; display: grid; place-items: center;
   background: rgba(255,255,255,.16); color: #fff; }
 .icon-btn:active { background: rgba(255,255,255,.3); }
-.icon-btn[hidden] { display: none; }
+.icon-btn[hidden], .topbar-logo[hidden], .fab[hidden] { display: none; }
+#back .ic { transform: rotate(90deg); }
 
 /* Your money card */
 .money-card { background: linear-gradient(160deg, var(--brand-soft), var(--card) 55%); }
@@ -334,3 +335,15 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .compare-table thead th, .compare-table thead td { font-size: .85rem; padding: 0 8px 6px 0; }
 .compare-table tbody td { font-weight: 700; }
 .restore-warn { font-weight: 600; }
+
+/* Settings list: one row per subject */
+.set-head { margin: 14px 6px 6px; font-size: .8rem; font-weight: 700; color: var(--muted); }
+.set-head:first-child { margin-top: 2px; }
+.set-card { padding: 2px 14px; }
+.set-card .list li { padding: 0; }
+.set-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; border: 0; background: none; text-align: left; }
+.set-row .emoji, .set-row .theme-dot { width: 34px; height: 34px; border-radius: 10px; }
+.set-name { flex: none; font-weight: 600; }
+.set-row.bad .set-name { color: var(--danger); }
+.set-value { flex: 1; min-width: 0; text-align: right; font-size: .85rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-value .badge { margin: 0; }
