@@ -10,6 +10,10 @@
   --good: #1d8a4e;
   --warn: #b7791f;
   --before: #a9b6b0;
+  --banner: linear-gradient(135deg, #1f6f5c 0%, #2a8f74 60%, #34a383 100%);
+  --banner-shadow: rgba(31,111,92,.28);
+  --fill: var(--brand); /* buttons */
+  --page: none; /* drawn over --bg, behind the cards */
   --radius: 14px;
   --tabs-h: 64px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -30,8 +34,29 @@
     --before: #5f6f69;
   }
 }
+/* A chosen theme: applyTheme() in app.js sets the --light-*, --dark-*, --from and --to values */
+:root[data-theme] {
+  --bg: var(--light-bg); --card: var(--light-card); --line: var(--light-line); --muted: #525b58;
+  --brand: var(--light-brand); --brand-soft: var(--light-soft);
+  --banner: linear-gradient(135deg, var(--from), var(--to));
+  --banner-shadow: rgba(0,0,0,.22);
+  --fill: var(--banner);
+  --page: linear-gradient(165deg, var(--light-page-a), var(--light-bg) 50%, var(--light-page-b));
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme] {
+    --bg: var(--dark-bg); --card: var(--dark-card); --line: var(--dark-line); --muted: #a4b0ab;
+    --brand: var(--dark-brand); --brand-soft: var(--dark-soft);
+    --page: linear-gradient(165deg, var(--dark-page-a), var(--dark-bg) 50%, var(--dark-page-b));
+  }
+}
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text); }
+html, body { margin: 0; color: var(--text); }
+html { background: var(--bg); }
+body::before, body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+body::before { background: var(--page); }
+body::after { background: var(--brand); opacity: .09; -webkit-mask: var(--pat) 0 0 / var(--pat-size); mask: var(--pat) 0 0 / var(--pat-size); }
+body:not([data-pat])::after, body[data-pat="none"]::after { display: none; }
 body { min-height: 100vh; padding-bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 24px); -webkit-tap-highlight-color: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -40,10 +65,10 @@ button { cursor: pointer; }
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 12px;
   padding: calc(env(safe-area-inset-top) + 14px) 14px 16px 16px;
-  background: linear-gradient(135deg, #1f6f5c 0%, #2a8f74 60%, #34a383 100%);
+  background: var(--banner);
   color: #fff;
   border-radius: 0 0 22px 22px;
-  box-shadow: 0 6px 18px rgba(31,111,92,.28);
+  box-shadow: 0 6px 18px var(--banner-shadow);
 }
 .topbar-logo { width: 38px; height: 38px; border-radius: 11px; flex: none; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
 .topbar-text { flex: 1; min-width: 0; }
@@ -119,7 +144,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .period-nav button { border: 1px solid var(--line); background: var(--card); width: 40px; height: 40px; border-radius: 10px; font-size: 1.1rem; }
 .period-nav strong { font-size: 1rem; }
 
-.btn { border: 0; border-radius: 12px; padding: 12px 16px; background: var(--brand); color: #fff; font-weight: 600; width: 100%; }
+.btn { border: 0; border-radius: 12px; padding: 12px 16px; background: var(--fill); color: #fff; font-weight: 600; width: 100%; }
 .btn.secondary { background: var(--brand-soft); color: var(--brand); }
 .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
 .btn.small { width: auto; padding: 8px 12px; font-size: .85rem; }
@@ -150,7 +175,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
   position: fixed; right: 18px; z-index: 11;
   bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 16px);
   width: 60px; height: 60px; border-radius: 50%; border: 0;
-  background: var(--brand); color: #fff; font-size: 2rem; line-height: 1;
+  background: var(--fill); color: #fff; font-size: 2rem; line-height: 1;
   box-shadow: 0 6px 16px rgba(0,0,0,.25);
 }
 
@@ -172,7 +197,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .amount-input { font-size: 2rem !important; font-weight: 700; text-align: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 8px 12px; font-size: .85rem; }
-.chip.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+.chip.active { background: var(--fill); background-origin: border-box; color: #fff; border-color: transparent; }
 .hint { font-size: .8rem; color: var(--muted); margin: -4px 0 12px; }
 
 .toast {
@@ -258,3 +283,29 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .steps { margin: 0 0 14px; padding-left: 20px; font-size: .9rem; line-height: 1.45; }
 .steps li { margin-bottom: 8px; }
 .steps .btn { margin-top: 6px; }
+
+/* Theme patterns, used as masks so one drawing works in any colour */
+[data-pat="dots"] { --pat: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='18' height='18' fill='none' stroke='black' stroke-width='1.6'%3E%3Cg fill='black' stroke='none'%3E%3Ccircle cx='4.5' cy='4.5' r='1.9'%2F%3E%3Ccircle cx='13.5' cy='13.5' r='1.9'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"); --pat-size: 18px 18px; }
+[data-pat="waves"] { --pat: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='48' height='16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M-12 8q6-8 12 0t12 0 12 0 12 0 12 0 12 0'%2F%3E%3C%2Fsvg%3E"); --pat-size: 48px 16px; }
+[data-pat="stripes"] { --pat: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='20' height='20' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath stroke-width='5' d='M-5 5L5-5M-5 25L25-5M15 25L25 15'%2F%3E%3C%2Fsvg%3E"); --pat-size: 20px 20px; }
+[data-pat="diamonds"] { --pat: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='28' height='28' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M14 0L28 14 14 28 0 14z'%2F%3E%3Cpath fill='black' stroke='none' d='M14 9l5 5-5 5-5-5z'%2F%3E%3C%2Fsvg%3E"); --pat-size: 28px 28px; }
+[data-pat="stars"] { --pat: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='44' height='44' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M12 12h20v20H12z'%2F%3E%3Cpath d='M22 7.9L36.1 22 22 36.1 7.9 22z'%2F%3E%3Cpath d='M22 0v7.9M22 36.1V44M0 22h7.9M36.1 22H44'%2F%3E%3C%2Fsvg%3E"); --pat-size: 44px 44px; }
+[data-pat="leaves"] { --pat: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='44' height='44' fill='none' stroke='black' stroke-width='1.6'%3E%3Cg fill='black' stroke='none'%3E%3Cpath d='M4 20C4 9 11 4 20 4c0 10-6 16-16 16z'%2F%3E%3Cpath d='M40 42c0-11-7-16-16-16 0 10 6 16 16 16z'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"); --pat-size: 44px 44px; }
+[data-pat="bubbles"] { --pat: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' width='60' height='60' fill='none' stroke='black' stroke-width='1.6'%3E%3Ccircle cx='16' cy='16' r='10'%2F%3E%3Ccircle cx='44' cy='40' r='13'%2F%3E%3Ccircle cx='44' cy='11' r='4.5'%2F%3E%3Ccircle cx='14' cy='46' r='6'%2F%3E%3C%2Fsvg%3E"); --pat-size: 60px 60px; }
+.pat { background: linear-gradient(135deg, var(--from), var(--to)); }
+.topbar.pat { background: var(--banner); }
+.pat::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: #fff; opacity: .17; -webkit-mask: var(--pat) 0 0 / var(--pat-size); mask: var(--pat) 0 0 / var(--pat-size); }
+.pat:not([data-pat])::before, .pat[data-pat="none"]::before { display: none; }
+.theme-dot, .theme-preview, .theme-tile .pat { position: relative; isolation: isolate; }
+
+/* Theme picker */
+.theme-dot { width: 40px; height: 40px; border-radius: 12px; flex: none; }
+.theme-preview { color: #fff; border-radius: 16px; padding: 20px 16px; margin-bottom: 14px; }
+.theme-preview b { display: block; font-size: 1.15rem; }
+.theme-preview span { font-size: .85rem; }
+.theme-label { font-size: .85rem; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.theme-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 8px; margin-bottom: 16px; }
+.theme-tile { border: 0; background: none; padding: 0; font-size: .78rem; min-width: 0; }
+.theme-tile .pat { display: block; height: 52px; border-radius: 12px; margin-bottom: 4px; }
+.theme-tile[aria-pressed="true"] { font-weight: 700; }
+.theme-tile[aria-pressed="true"] .pat { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text); }

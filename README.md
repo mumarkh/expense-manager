@@ -12,6 +12,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Weekly / monthly / yearly reports by category, payment method and account
 - Investments with manually updated values, marked Growing / Stagnant / Losing
 - Monthly account statement by email (optional, see below)
+- App themes: gradient colours (eight ready-made, or your own pair) with an optional pattern, in light and dark
 - JSON backup and restore
 
 ## Tech

@@ -240,6 +240,73 @@ const Store = {
   },
 };
 
+/* ---------------- App themes ----------------
+   A theme is a pair of gradient colours plus a pattern (drawn in styles.css, see .pat).
+   Every colour here is dark enough for the white text of the banner and buttons;
+   the lighter and darker shades the rest of the app needs are worked out from the pair. */
+
+const THEMES = [
+  { id: 'classic', name: 'Classic', from: '#1f6f5c', to: '#34a383' }, // the colours in styles.css
+  { id: 'ocean', name: 'Ocean', from: '#1d4ed8', to: '#0e7490' },
+  { id: 'sunset', name: 'Sunset', from: '#be185d', to: '#c2410c' },
+  { id: 'violet', name: 'Violet', from: '#5b21b6', to: '#a21caf' },
+  { id: 'forest', name: 'Forest', from: '#14532d', to: '#4d7c0f' },
+  { id: 'berry', name: 'Berry', from: '#881337', to: '#7e22ce' },
+  { id: 'copper', name: 'Copper', from: '#7c2d12', to: '#b45309' },
+  { id: 'midnight', name: 'Midnight', from: '#1e1b4b', to: '#4338ca' },
+];
+const PATTERNS = [['none', 'Plain'], ['dots', 'Dots'], ['waves', 'Waves'], ['stripes', 'Stripes'], ['diamonds', 'Diamonds'], ['stars', 'Stars'], ['leaves', 'Leaves'], ['bubbles', 'Bubbles']];
+const THEME_COLORS = [['#be123c', 'Red'], ['#be185d', 'Pink'], ['#a21caf', 'Magenta'], ['#6d28d9', 'Purple'], ['#4338ca', 'Indigo'], ['#1d4ed8', 'Blue'], ['#0369a1', 'Sky blue'],
+  ['#0f766e', 'Teal'], ['#15803d', 'Green'], ['#4d7c0f', 'Olive'], ['#b45309', 'Amber'], ['#c2410c', 'Orange'], ['#78350f', 'Brown'], ['#334155', 'Grey']];
+
+const OWN_COLORS = { from: '#6d28d9', to: '#0369a1' }; // where "My own" starts
+
+/** A saved theme with only known values, or null for the standard look. */
+function cleanTheme(t) {
+  if (!isObj(t)) return null;
+  const known = c => THEME_COLORS.some(([hex]) => hex === c);
+  const r = { id: 'classic', pattern: PATTERNS.some(([id]) => id === t.pattern) ? t.pattern : 'none' };
+  if (known(t.from) && known(t.to)) Object.assign(r, { from: t.from, to: t.to }); // kept while another theme is in use
+  if (THEMES.some(x => x.id === t.id) || (t.id === 'custom' && r.from)) r.id = t.id;
+  return r;
+}
+const currentTheme = () => db.settings.theme || { id: 'classic', pattern: 'none' };
+const themeColors = t => (t.id === 'custom' ? { name: 'My own', from: t.from, to: t.to } : THEMES.find(x => x.id === t.id));
+const themeName = t => themeColors(t).name + (t.pattern === 'none' ? '' : ' · ' + PATTERNS.find(([id]) => id === t.pattern)[1]);
+
+const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+/** `part` (0 to 1) of colour a mixed into colour b. */
+const mix = (a, b, part) => { const y = rgbOf(b); return '#' + rgbOf(a).map((v, i) => Math.round(v * part + y[i] * (1 - part)).toString(16).padStart(2, '0')).join(''); };
+const luminance = hex => { const [r, g, b] = rgbOf(hex).map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+/** Moves a colour towards black or white until it can be read on every one of the backgrounds. */
+function readable(color, towards, backgrounds) {
+  let c = color;
+  for (let part = 0.95; part > 0 && backgrounds.some(b => contrast(c, b) < 4.6); part -= 0.05) c = mix(color, towards, part);
+  return c;
+}
+
+function themeShades({ from, to }) {
+  const light = { bg: mix(from, '#f7f7f8', 0.05), card: '#ffffff', line: mix(from, '#e6e7ea', 0.08), soft: mix(from, '#ffffff', 0.11), 'page-a': mix(from, '#ffffff', 0.17), 'page-b': mix(to, '#ffffff', 0.17) };
+  const dark = { bg: mix(from, '#111214', 0.08), card: mix(from, '#1c1d20', 0.09), line: mix(from, '#33353a', 0.12), soft: mix(from, '#1c1d20', 0.4), 'page-a': mix(from, '#111214', 0.34), 'page-b': mix(to, '#111214', 0.28) };
+  light.brand = readable(from, '#000000', [light.card, light.bg, light.soft]);
+  dark.brand = readable(from, '#ffffff', [dark.card, dark.bg, dark.soft]);
+  return { light, dark };
+}
+
+function applyTheme() {
+  const t = currentTheme(), root = document.documentElement, colors = themeColors(t);
+  root.removeAttribute('style');
+  root.toggleAttribute('data-theme', t.id !== 'classic');
+  if (t.id !== 'classic') {
+    root.style.setProperty('--from', colors.from);
+    root.style.setProperty('--to', colors.to);
+    for (const [mode, shades] of Object.entries(themeShades(colors))) for (const [k, v] of Object.entries(shades)) root.style.setProperty(`--${mode}-${k}`, v);
+  }
+  document.body.dataset.pat = $('.topbar').dataset.pat = t.pattern;
+  $('meta[name="theme-color"]').content = colors.from;
+}
+
 /* ---------------- Cleaning saved or imported data ----------------
    A backup file can be edited by hand or come from somewhere else, so every
    field is checked and given the right type before the app uses it. Text stays
@@ -308,6 +375,8 @@ function sanitize(d, out) {
     lastAccount: typeof st.lastAccount === 'string' ? st.lastAccount.slice(0, 64) : null,
   };
   if (st.welcomeSeen === true) out.settings.welcomeSeen = true;
+  const theme = cleanTheme(st.theme);
+  if (theme) out.settings.theme = theme;
   out.updatedAt = stamp(d.updatedAt) || out.updatedAt;
   return out;
 }
@@ -714,7 +783,7 @@ function spendingCompareCard(kind, c) {
 const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, historyAnchor: new Date(), historyAcc: 'all', savAnchor: new Date(),
   showAmounts: false, hasSecrets: false, banksOpen: false };
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
-const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'Lending, committees and investments', settings: 'Accounts, categories and backup' };
+const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'Lending, committees and investments', settings: 'Accounts, theme and backup' };
 // Icons are CSS masks (see .ic in styles.css), so views hold no <svg> elements.
 const ICON = { eye: '<i class="ic ic-eye"></i>', eyeOff: '<i class="ic ic-eye-off"></i>', close: '<i class="ic ic-close"></i>', chevron: '<i class="ic ic-chev"></i>' };
 const greeting = () => { const h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -963,6 +1032,11 @@ const VIEWS = {
         <ul class="list">${db.categories.map(c => `
           <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${esc(c.emoji)}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
         <button class="btn secondary" data-newcat style="margin-top:8px">+ Add category</button>
+      </div>
+      <div class="card">
+        <h2>App theme</h2>
+        <ul class="list"><li class="tap" data-theme><div class="theme-dot pat" data-pat="${currentTheme().pattern}" style="${gradientOf(currentTheme())}"></div>
+          <div class="grow"><div class="title">${themeName(currentTheme())}</div><div class="small muted">Colours and pattern</div></div><span class="muted">›</span></li></ul>
       </div>
       <div class="card">
         <h2>Backup</h2>
@@ -1435,6 +1509,48 @@ function accountForm(existing) {
   });
 }
 
+const gradientOf = t => { const c = themeColors(t); return `--from:${c.from};--to:${c.to}`; };
+
+/** Theme picker: each tap is applied and saved at once. */
+function themeForm() {
+  const tile = (attr, on, label, t) => `<button type="button" class="theme-tile" ${attr} aria-pressed="${on}"><span class="pat" data-pat="${t.pattern}" style="${gradientOf(t)}"></span>${label}</button>`;
+  const colorRow = (key, label, t) => `<div class="field"><label>${label}</label><div class="chips">${THEME_COLORS.map(([hex, name]) =>
+    `<button type="button" class="chip swatch ${t[key] === hex ? 'active' : ''}" data-${key}="${hex}" style="background:${hex}" aria-label="${label}: ${name}" aria-pressed="${t[key] === hex}"></button>`).join('')}</div></div>`;
+  const draw = s => {
+    const t = currentTheme();
+    const own = { ...OWN_COLORS, ...t, id: 'custom' };
+    s.innerHTML = `<h3>App theme</h3>
+      <div class="theme-preview pat" data-pat="${t.pattern}" style="${gradientOf(t)}"><b>${themeName(t)}</b><span>This is how your banner looks</span></div>
+      <div class="theme-label">Colours</div>
+      <div class="theme-grid">${THEMES.map(x => tile(`data-pick="${x.id}"`, t.id === x.id, x.name, { id: x.id, pattern: 'none' })).join('')}
+        ${tile('data-pick="custom"', t.id === 'custom', 'My own', { ...own, pattern: 'none' })}</div>
+      ${t.id === 'custom' ? colorRow('from', 'First colour', t) + colorRow('to', 'Second colour', t) : ''}
+      <div class="theme-label">Pattern</div>
+      <div class="theme-grid">${PATTERNS.map(([id, name]) => tile(`data-pattern="${id}"`, t.pattern === id, name, { ...t, pattern: id })).join('')}</div>
+      <button type="button" class="btn" data-close>Done</button>`;
+  };
+  openSheet('', s => {
+    draw(s);
+    s.onclick = ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if ('close' in b.dataset) { closeSheet(); return; }
+      const t = { ...currentTheme() }, { pick, pattern, from, to } = b.dataset;
+      if (pick) t.id = pick;
+      if (pick === 'custom' && !t.from) Object.assign(t, OWN_COLORS);
+      if (pattern) t.pattern = pattern;
+      if (from) t.from = from;
+      if (to) t.to = to;
+      db.settings.theme = t;
+      const saved = persist();
+      const top = s.scrollTop, attr = Object.keys(b.dataset)[0], value = b.dataset[attr];
+      applyTheme(); render(); draw(s);
+      s.scrollTop = top;
+      s.querySelector(`[data-${attr}="${value}"]`)?.focus({ preventScroll: true });
+      if (!saved) toast('Could not save: phone storage is full');
+    };
+  });
+}
+
 function categoryForm(existing) {
   let color = existing?.color || PALETTE[db.categories.length % PALETTE.length];
   const used = existing ? db.entries.filter(e => e.type === 'expense' && e.categoryId === existing.id).length : 0;
@@ -1724,7 +1840,8 @@ function importBackup(file) {
       const skipped = (Number(raw.version) || 1) >= 2 ? given - data.entries.length : 0;
       const note = skipped > 0 ? ` ${skipped} unreadable ${skipped === 1 ? 'entry was' : 'entries were'} left out.` : '';
       if (!confirm(`Restore this backup with ${data.entries.length} entries?${note} This replaces the data on this device.`)) return;
-      db = data; persist(); render(); toast('Backup restored');
+      if (!data.settings.theme && db.settings.theme) data.settings.theme = db.settings.theme; // older backups have no theme
+      db = data; persist(); applyTheme(); render(); toast('Backup restored');
     } catch (e) { alert('This file is not a valid Expense Manager backup.'); }
   };
   reader.readAsText(file);
@@ -1776,6 +1893,7 @@ const VIEW_ACTIONS = {
   setup: () => setupForm(false),
   cat: v => categoryForm(db.categories.find(c => c.id === v)),
   newcat: () => categoryForm(),
+  theme: () => themeForm(),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
   export: () => exportBackup(),
@@ -1785,7 +1903,7 @@ const VIEW_ACTIONS = {
   wipe: () => {
     if (confirm('Delete ALL accounts, entries, committees and investments on this device? Save a backup first if unsure.') && confirm('Are you really sure? This cannot be undone.')) {
       forgetStatementMail();
-      db = Store.empty(); persist(); render(); setupForm(true);
+      db = Store.empty(); persist(); applyTheme(); render(); setupForm(true);
     }
   },
 };
@@ -1793,7 +1911,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
@@ -1805,6 +1923,7 @@ $('#view').addEventListener('change', ev => {
 
 if (history.state && history.state.sheet) history.replaceState(null, ''); // reloaded with a sheet open
 try { const raw = JSON.parse(localStorage.getItem(STORE_KEY)); if (raw && (raw.version || 1) < DATA_VERSION) persist(); } catch (e) { /* nothing saved yet */ } // keep migrated data
+applyTheme();
 render();
 
 /* ----- Start screen and first-time welcome ----- */
