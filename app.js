@@ -1141,8 +1141,8 @@ const VIEWS = {
     const lend = lendingOutstanding(), com = committeesNet(), inv = investmentsValue(), acc = totalInAccounts();
     const parts = [['Accounts', acc, 'acc'], ['Investments', inv, 'inv'], [com < 0 ? 'Committees, still to pay' : 'Committees', com, 'com'], ['Lent out', lend, 'lend']];
     const owe = borrowedOutstanding(); // what is owed is taken off, and has no part in the bar
-    if (Math.abs(owe) > 0.5) parts.push(['Borrowed, to pay back', -owe, 'owe']);
-    if (Math.abs(cardsOwed()) > 0.5) parts.push(['Credit cards, to pay', -cardsOwed(), 'owe']);
+    if (Math.abs(owe) > 0.5) parts.push(['Borrowed', -owe, 'owe']);
+    if (Math.abs(cardsOwed()) > 0.5) parts.push(['Credit cards', -cardsOwed(), 'owe']);
     const people = db.people.filter(p => !isBorrowerOnly(p)).map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
     const section = (title, add, rows, none, after = '') => `
       <div class="card section">
@@ -1150,7 +1150,7 @@ const VIEWS = {
         ${rows.length ? `<ul class="list">${rows.join('')}</ul>` : `<div class="empty">${none}</div>`}${after}
       </div>`;
     const row = (attr, emoji, name, sub, right) => `
-          <li class="tap" ${attr}><div class="emoji">${emoji}</div>
+          <li class="tap" ${attr}>${emoji ? `<div class="emoji">${emoji}</div>` : ''}
             <div class="grow"><div class="area-name">${name}</div><div class="small muted">${sub}</div></div>
             <div class="right">${right}</div><span class="muted">›</span></li>`;
     return `
@@ -1161,12 +1161,11 @@ const VIEWS = {
         <div class="figures">${parts.map(([name, v, c]) => `<div><div class="label"><i class="own-${c}"></i>${name}</div>${secret(v)}</div>`).join('')}</div>
       </div>
       <div class="card section"><ul class="list">${f.saved < 0
-        ? row('data-savedmonth', '🌱', `Used from earlier money in ${esc(MONTHS_FULL[month.start.getMonth()])}`, 'Spent more than the income', secret(-f.saved))
-        : row('data-savedmonth', '🌱', `Saved in ${esc(MONTHS_FULL[month.start.getMonth()])}`, f.income > 0 ? `${Math.round((f.saved / f.income) * 100)}% of income` : 'No income recorded yet', secret(f.saved))}</ul></div>
+        ? row('data-savedmonth', '🌱', 'Used from earlier money', 'Spent more than the income this month', secret(-f.saved))
+        : row('data-savedmonth', '🌱', 'Saved this month', f.income > 0 ? `${Math.round((f.saved / f.income) * 100)}% of income` : 'No income recorded yet', secret(f.saved))}</ul></div>
       ${section('Investments', '<button class="link-btn" data-newinv>+ Add</button>', db.investments.map(i => {
         const s = investmentSummary(i);
-        return row(`data-inv="${esc(i.id)}"`, '📈', esc(i.name), returnText(s),
-          `${secret(s.current)}<div><span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span></div>`);
+        return row(`data-inv="${esc(i.id)}"`, '', esc(i.name), `${returnText(s)} <span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span>`, secret(s.current));
       }), 'No investments yet.', db.investments.length ? compareRateRow() : '')}
       ${section('Committees', '<button class="link-btn" data-newcom>+ Add</button>', db.committees.map(c => {
         const s = committeeSummary(c);

@@ -16,7 +16,7 @@ test('borrowed money is not income, paying back is not spending, and what is owe
   assert.deepEqual([r.f.income, r.f.spent, r.f.saved, r.f.borrowed, r.f.kept], [0, 0, 0, 40000, 40000]);
   assert.deepEqual([r.bal, r.owed, r.lent], [140000, 40000, 0]);
   await page.click('.tabs button[data-tab="invest"]'); await page.click('#eye-all');
-  assert.match(await flat(page, '.money-card'), /Rs 105,000 .*Borrowed, to pay back [-−]Rs 40,000/);
+  assert.match(await flat(page, '.money-card'), /Rs 105,000 .*Borrowed [-−]Rs 40,000/);
   assert.match(await flat(page, '[data-lender]'), /Ali Paid back Rs 20,000 of Rs 60,000 Rs 40,000 you owe/);
   assert.equal(await page.$('[data-person]'), null, 'not listed as someone who owes you');
   assert.deepEqual(errors, []);

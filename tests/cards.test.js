@@ -27,7 +27,7 @@ test('purchases count when made, paying the bill does not, and what is owed is k
   await page.click('#eye-all');
   assert.match(await flat(page, '.money-card'), /Rs 100,000 .*Visa you owe Rs 39,100/);
   await page.click('.tabs button[data-tab="invest"]');
-  assert.match(await flat(page, '.money-card'), /Rs 60,900 .*Credit cards, to pay [-−]Rs 39,100/);
+  assert.match(await flat(page, '.money-card'), /Rs 60,900 .*Credit cards [-−]Rs 39,100/);
   assert.deepEqual(errors, []);
   await context.close();
 });
