@@ -67,6 +67,19 @@ async function openNewEntry(page) {
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'f-amount');
 }
 
+/** In the open entry form, picks what happened (an ACTIONS id) and, for spending, a category. */
+async function pickAction(page, action, category = 'groceries') {
+  const mode = await page.evaluate(a => modeOf(a), action);
+  await page.click(`#sheet [data-set="mode"][data-v="${mode}"]`);
+  if (mode === 'spent') {
+    if (await page.locator('#sheet [data-open="method"]').count()) {
+      await page.click('#sheet [data-open="method"]');
+      await page.click(`#sheet [data-set="action"][data-v="${action}"]`);
+    }
+    await page.click(`#sheet [data-set="categoryId"][data-v="${category}"]`);
+  } else await page.click(`#sheet [data-set="action"][data-v="${action}"]`);
+}
+
 /** A small, ready-to-use v2 data set: one bank, cash, setup done. */
 function baseData(extra = {}) {
   return {
@@ -102,4 +115,4 @@ async function importFile(page, content, { confirm = true } = {}) {
   if (confirm && await page.isVisible('#sheet [data-dorestore]')) await page.click('#sheet [data-dorestore]');
 }
 
-module.exports = { setup, teardown, openApp, openNewEntry, baseData, entry, openSettings, importFile, STORE_KEY };
+module.exports = { setup, teardown, openApp, openNewEntry, pickAction, baseData, entry, openSettings, importFile, STORE_KEY };

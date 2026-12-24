@@ -83,7 +83,7 @@ test('a bill that changes opens the confirm screen, which can use cash and anoth
   assert.match(await page.innerText('.due-card'), /Due yesterday[\s\S]*About Rs 11,850/);
   await page.click('[data-paid]');
   assert.match(await page.innerText('#sheet'), /Last time: Rs 11,850 on 4 Dec/);
-  assert.equal(await page.inputValue('#r-amount'), '11850');
+  assert.equal(await page.inputValue('#r-amount'), '11,850');
   await page.fill('#r-amount', 'abc');
   await page.click('#sheet button[type=submit]');
   assert.equal((await db()).entries.length, 1, 'a bad amount records nothing');

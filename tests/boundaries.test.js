@@ -2,7 +2,7 @@
 // Boundary value analysis: amounts, text lengths, dates and odd data in saved or restored files.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, openNewEntry, baseData, entry, importFile, teardown, openSettings } = require('./helpers');
+const { openApp, openNewEntry, pickAction, baseData, entry, importFile, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 
@@ -46,7 +46,7 @@ test('date checks: leap years, month ends and impossible dates', async () => {
 async function addEntry(page, { amount, note, date, action = 'pos' }) {
   await openNewEntry(page);
   await page.fill('#f-amount', amount);
-  await page.click(`#sheet button[data-set="action"][data-v="${action}"]`);
+  await pickAction(page, action);
   if (note !== undefined) await page.fill('#f-note', note);
   if (date !== undefined) await page.$eval('#f-date', (el, v) => { el.value = v; }, date);
   await page.click('#sheet button[type="submit"]');
@@ -189,9 +189,11 @@ test('many entries: 5,000 entries load and add up quickly', async () => {
   const { page, context, errors } = await openApp(baseData({ entries }));
   for (const tab of ['history', 'reports', 'invest', 'settings', 'home']) await page.click(`.tabs button[data-tab="${tab}"]`);
   const bal = await page.evaluate(() => accountBalance('hbl'));
+  const form = await page.evaluate(() => { const t0 = performance.now(); entryForm(db.entries[0]); const ms = performance.now() - t0; closeSheet(); return ms; });
   await context.close();
   assert.ok(Math.abs(bal - (100000 - 5050)) < 1e-6);
   assert.ok(Date.now() - t < 15000, 'stays responsive');
+  assert.ok(form < 500, `the entry form opens quickly (${Math.round(form)} ms)`);
   assert.deepEqual(errors, []);
 });
 
@@ -200,8 +202,10 @@ test('storage full: the person is told instead of losing data silently', async (
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
   await openNewEntry(page);
   await page.fill('#f-amount', '10');
+  await pickAction(page, 'pos');
   await page.click('#sheet button[type="submit"]');
   assert.match(await page.textContent('#toast'), /Could not save/);
+  assert.equal(await page.locator('#toast button').count(), 0, 'no Undo for something that was not saved');
   await context.close();
 });
 

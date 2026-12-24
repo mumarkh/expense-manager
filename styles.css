@@ -32,6 +32,7 @@
     --good: #52c98a;
     --warn: #e0a84a;
     --before: #5f6f69;
+    --fill: #1f7f68; /* darker than --brand, so white text on it is readable */
   }
 }
 /* A chosen theme: applyTheme() in app.js sets the --light-*, --dark-*, --from and --to values */
@@ -64,7 +65,7 @@ button { cursor: pointer; }
 .topbar {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 12px;
-  padding: calc(env(safe-area-inset-top) + 14px) 14px 16px 16px;
+  padding: calc(env(safe-area-inset-top) + 10px) 14px 12px 16px;
   background: var(--banner);
   color: #fff;
   border-radius: 0 0 22px 22px;
@@ -74,7 +75,7 @@ button { cursor: pointer; }
 .topbar-text { flex: 1; min-width: 0; }
 .topbar h1 { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-sub { font-size: .8rem; opacity: .82; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.icon-btn { flex: none; width: 40px; height: 40px; border-radius: 12px; border: 0; display: grid; place-items: center;
+.icon-btn { flex: none; width: 48px; height: 48px; border-radius: 14px; border: 0; display: grid; place-items: center;
   background: rgba(255,255,255,.16); color: #fff; }
 .icon-btn:active { background: rgba(255,255,255,.3); }
 .icon-btn[hidden], .topbar-logo[hidden], .fab[hidden] { display: none; }
@@ -188,7 +189,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 21;
-  max-height: 92vh; overflow-y: auto;
+  max-height: 92vh; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--card); border-radius: 18px 18px 0 0;
   padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
   max-width: 640px; margin: 0 auto;
@@ -347,6 +348,52 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .set-row.bad .set-name { color: var(--danger); }
 .set-value { flex: 1; min-width: 0; text-align: right; font-size: .85rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .set-value .badge { margin: 0; }
+
+/* Sheets: the title with its ✕ and the main button stay in view while the rest scrolls */
+.sheet-head { position: sticky; top: -16px; z-index: 3; display: flex; align-items: center; gap: 4px; margin: -16px -16px 12px; padding: 6px 6px 6px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+.sheet .sheet-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.sheet-x { flex: none; width: 48px; height: 48px; border: 0; border-radius: 12px; background: none; color: var(--muted); display: grid; place-items: center; }
+.sheet-foot { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); z-index: 3; margin: 14px -16px calc(-16px - env(safe-area-inset-bottom)); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); }
+.sheet .btn { min-height: 48px; }
+.sheet .seg button { min-height: 46px; }
+.sheet .chip:not(.swatch) { min-height: 48px; padding: 0 16px; }
+
+/* Entry form */
+.seg button[data-set="mode"] { font-size: .95rem; }
+.big-amount { display: flex; justify-content: center; align-items: baseline; gap: 8px; padding: 12px 0; font-weight: 800; }
+.big-amount span { font-size: 1.2rem; font-weight: 600; color: var(--muted); }
+.big-amount input { field-sizing: content; min-width: 1.4ch; max-width: 82%; border: 0; border-bottom: 2px solid transparent; padding: 0; background: none; font-size: 2.4rem; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.big-amount input:focus { outline: 0; border-bottom-color: var(--brand); }
+@supports not (field-sizing: content) { .big-amount input { width: 9ch; } }
+.form-label { margin: 0 0 8px; font-size: .85rem; font-weight: 600; color: var(--muted); }
+.cat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cat-tile { min-width: 0; min-height: 74px; padding: 6px 3px; border: 2px solid transparent; border-radius: 12px; background: var(--bg); font-size: .78rem; line-height: 1.15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.cat-tile b { font-size: 1.4rem; font-weight: 400; line-height: 1.2; }
+.cat-tile span { max-width: 100%; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cat-tile[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); font-weight: 700; }
+.list.pick-list li { display: block; padding: 0; }
+.pick-row { width: 100%; min-height: 56px; padding: 8px 0; border: 0; background: none; text-align: left; display: flex; align-items: center; gap: 10px; }
+.pick-row .grow > span { display: block; }
+.pick-row .tick { flex: none; width: 24px; text-align: center; font-style: normal; font-weight: 700; color: var(--brand); }
+.pick-row[aria-pressed="true"] .grow > span:first-child { font-weight: 700; }
+.pick-list .field { padding: 2px 0 2px 46px; }
+.form-rows { margin-top: 8px; }
+.form-row { position: relative; width: 100%; min-height: 52px; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; display: flex; align-items: center; gap: 10px; }
+.form-row:last-child { border-bottom: 0; }
+.form-row .l { flex: none; width: 62px; font-size: .9rem; color: var(--muted); }
+.form-row .title { font-weight: 600; }
+.form-row[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.form-row #f-note { border: 0; padding: 14px 0; background: none; }
+.form-row #f-note:focus { outline: 0; }
+.form-row:focus-within { box-shadow: 0 2px 0 -1px var(--brand); }
+/* The date box lies invisibly over its row, so a tap anywhere on the row opens the phone's calendar */
+.form-row #f-date { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; }
+.form-choices { padding: 10px 0; border-bottom: 1px solid var(--line); }
+
+/* Undo in the message at the bottom */
+.toast:has(button) { display: flex; align-items: center; gap: 6px; width: max-content; max-width: calc(100vw - 32px); padding: 0 6px 0 16px; }
+.toast[hidden] { display: none; }
+.toast button { border: 0; background: none; min-height: 48px; padding: 0 12px; font-weight: 700; text-decoration: underline; }
 
 /* Something to notice inside a card or form */
 .callout { background: var(--bg); border-left: 4px solid var(--warn); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
