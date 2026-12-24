@@ -78,7 +78,7 @@ function returnStats(s) {
   const tone = n => (n > 0 ? 'good' : n < 0 ? 'bad' : ''), rate = db.settings.compareRate;
   const note = s.status === 'early' ? 'Too early to tell. It is worked out after 3 months.' : s.status === 'new' ? 'Shown once you add its value.' : `Over ${heldText(s.held)}${rate == null ? '' : `. Your comparison rate is ${rate}%`}`;
   return `${factRow('Return per year', s.yearly === null ? '–' : `<span class="${tone(s.yearly)}">${pct(s.yearly)}</span>`, note)}
-    ${factRow(s.gain < 0 ? 'Loss' : 'Gain', `<span class="${tone(s.gain)}">${money(Math.abs(s.gain))}${s.invested > 0 && s.latest ? ` (${pct(s.ret)})` : ''}</span>`, `<span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span>${s.lastChange !== null ? ` ${pct(s.lastChange)} since last update` : ''}`)}
+    ${factRow(s.gain < 0 ? 'Loss' : 'Gain', `<span class="${tone(s.gain)}">${veil(Math.abs(s.gain))}${s.invested > 0 && s.latest ? ` (${pct(s.ret)})` : ''}</span>`, `<span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span>${s.lastChange !== null ? ` ${pct(s.lastChange)} since last update` : ''}`)}
     ${valueIsOld(s) ? `<div class="callout" style="margin-top:12px"><b>Value last updated ${valueAge(s)} days ago</b><div class="small muted">Update it to keep the yearly return right.</div></div>` : ''}`;
 }
 

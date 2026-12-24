@@ -696,7 +696,8 @@ function statement(r, acc) {
 }
 
 /** One entry in a list: signed as it changed one account (`accId`) or all your accounts together. */
-function entryRow(e, accId, dated = false, name = '') {
+/** `amt` writes the amount: money, or veil on a sheet that follows the eye. */
+function entryRow(e, accId, dated = false, name = '', amt = money) {
   const t = entryTitle(e);
   const note = (e.note || '').trim(); // the description leads; the category drops to the small line
   const d = accId ? delta(e, accId) : e.type === 'transfer' && isCard(accById(e.toAccountId)) ? -e.amount : netChange(e); // a paid card bill has left your money
@@ -704,7 +705,7 @@ function entryRow(e, accId, dated = false, name = '') {
   return `<li class="tap" data-edit="${esc(e.id)}">
     <div class="emoji">${esc(t.emoji)}</div>
     <div class="grow"><div class="entry-name">${esc(note || name || t.short || t.name)}</div>${sub ? `<div class="small muted">${esc(sub)}</div>` : ''}</div>
-    <span class="amt ${d > 0 ? 'good' : d < 0 ? '' : 'muted'}">${d ? (d > 0 ? '+' : '−') + money(Math.abs(d)) : money(e.amount)}</span></li>`;
+    <span class="amt ${d > 0 ? 'good' : d < 0 ? '' : 'muted'}">${d ? (d > 0 ? '+' : '−') + amt(Math.abs(d)) : amt(e.amount)}</span></li>`;
 }
 const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
@@ -889,12 +890,24 @@ function secret(v, { neg = v < 0 } = {}) {
 }
 /** The same, for an amount inside a line of small text. */
 const secretText = v => { ui.hasSecrets = true; return ui.showAmounts ? money(v) : 'Rs ••••'; };
-function toggleAmounts(show = !ui.showAmounts) { ui.showAmounts = show; render(); }
+/** An amount on a sheet. It shows and hides in place, so nothing typed or scrolled on the sheet is lost. */
+const veil = v => { const shown = money(v); return `<span class="veil" data-shown="${shown}">${ui.showAmounts ? shown : 'Rs ••••'}</span>`; };
+/** The same eye as in the top bar, which a sheet covers. */
+const sheetEye = () => `<button type="button" class="sheet-x" data-eye aria-label="${ui.showAmounts ? 'Hide' : 'Show'} amounts" aria-pressed="${ui.showAmounts}">${ui.showAmounts ? ICON.eyeOff : ICON.eye}</button>`;
+function toggleAmounts(show = !ui.showAmounts) {
+  ui.showAmounts = show; render();
+  for (const x of document.querySelectorAll('#sheet .veil')) x.textContent = show ? x.dataset.shown : 'Rs ••••';
+  const eye = $('#sheet [data-eye]'); if (!eye) return;
+  const focused = document.activeElement === eye;
+  eye.outerHTML = sheetEye();
+  if (focused) $('#sheet [data-eye]').focus();
+}
 
 function renderTopbar() {
   const inPage = ui.tab === 'settings' && ui.settingsPage, searching = ui.tab === 'history' && ui.search;
   const back = inPage || searching;
   $('#back').hidden = !back; $('.topbar-logo').hidden = !!back;
+  $('#close-app').hidden = !!back; // next to the back arrow it would look like it closes only the page
   $('#back').setAttribute('aria-label', `Back to ${searching ? 'History' : TITLES[ui.pageFrom]}`);
   $('#title').textContent = ui.tab === 'home' ? greeting() : inPage ? SETTINGS_PAGES[ui.settingsPage].title : searching ? 'Search' : TITLES[ui.tab];
   $('#subtitle').textContent = inPage ? 'Settings' : searching ? 'Every month in one list' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
@@ -1137,8 +1150,8 @@ const VIEWS = {
         <div class="figures">${parts.map(([name, v, c]) => `<div><div class="label"><i class="own-${c}"></i>${name}</div>${secret(v)}</div>`).join('')}</div>
       </div>
       <div class="card section"><ul class="list">${f.saved < 0
-        ? row('data-savedmonth', '🌱', `Used from earlier money in ${esc(MONTHS_FULL[month.start.getMonth()])}`, 'Spent more than the income', `<span class="amt">${money(-f.saved)}</span>`)
-        : row('data-savedmonth', '🌱', `Saved in ${esc(MONTHS_FULL[month.start.getMonth()])}`, f.income > 0 ? `${Math.round((f.saved / f.income) * 100)}% of income` : 'No income recorded yet', `<span class="amt">${money(f.saved)}</span>`)}</ul></div>
+        ? row('data-savedmonth', '🌱', `Used from earlier money in ${esc(MONTHS_FULL[month.start.getMonth()])}`, 'Spent more than the income', secret(-f.saved))
+        : row('data-savedmonth', '🌱', `Saved in ${esc(MONTHS_FULL[month.start.getMonth()])}`, f.income > 0 ? `${Math.round((f.saved / f.income) * 100)}% of income` : 'No income recorded yet', secret(f.saved))}</ul></div>
       ${section('Investments', '<button class="link-btn" data-newinv>+ Add</button>', db.investments.map(i => {
         const s = investmentSummary(i);
         return row(`data-inv="${esc(i.id)}"`, '📈', esc(i.name), returnText(s),
@@ -1705,22 +1718,25 @@ function setupForm(firstRun) {
   const rows = moneyAccounts().filter(a => !a.closed).map(a => ({ id: a.id, name: a.name, kind: a.kind, opening: a.opening || '' }));
   if (!rows.some(r => r.kind === 'bank')) rows.unshift({ name: '', kind: 'bank', opening: '' });
   let date = db.settings.openingDate || today();
+  // The boxes hold the balance of the day tracking started, so they are named after that day.
+  const balanceLabel = () => (date === today() ? 'Balance today' : isValidDate(date) ? `On ${fullDate(date)}` : 'Starting balance');
   const draw = s => {
     s.innerHTML = `
-      <h3>${firstRun ? 'Welcome! Add your accounts' : 'Your accounts and starting balances'}</h3>
-      <p class="hint" style="margin-top:0">Add each real bank account with the balance it has today, and the cash you have in hand. Every entry after this keeps these balances up to date.</p>
+      ${firstRun ? '<h3>Welcome! Add your accounts</h3>' : sheetHead('Starting balances')}
+      <p class="hint" style="margin-top:0">${firstRun ? 'Add each real bank account with the balance it has today, and the cash you have in hand. Every entry after this keeps these balances up to date.'
+    : "What each account held on the day you started tracking. Today's balance is worked out from your entries."}</p>
       <form autocomplete="off">
         ${rows.map((r, i) => `
           <div class="row" style="align-items:flex-end">
             <div class="field grow"><label>${r.kind === 'cash' ? '💵 Cash' : '🏦 Bank account ' + (rows.slice(0, i + 1).filter(x => x.kind === 'bank').length)}</label>
               <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'CASH' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
-            <div class="field" style="width:38%"><label>Balance today</label><input data-i="${i}" data-k="opening" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(r.opening)))}"></div>
+            <div class="field" style="width:38%"><label data-asof for="s-open-${i}">${balanceLabel()}</label><input id="s-open-${i}" data-i="${i}" data-k="opening" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(r.opening)))}"></div>
             ${r.kind === 'bank' && !r.id && rows.filter(x => x.kind === 'bank').length > 1 ? `<button type="button" class="btn small danger" data-rm="${i}" style="margin-bottom:12px" aria-label="Remove">✕</button>` : ''}
           </div>`).join('')}
         <button type="button" class="btn secondary" data-addbank style="margin-bottom:12px">+ Add another bank account</button>
-        <div class="field"><label for="s-date">Balances are as of</label><input type="date" id="s-date" value="${esc(date)}"></div>
-        <button class="btn" type="submit">Save</button>
-        <div class="btn-row"><button type="button" class="btn secondary" data-close>${firstRun ? 'Skip for now' : 'Cancel'}</button></div>
+        <div class="field"><label for="s-date">${firstRun ? 'Balances are as of' : 'Started tracking on'}</label><input type="date" id="s-date" value="${esc(date)}"></div>
+        ${firstRun ? '<button class="btn" type="submit">Save</button><div class="btn-row"><button type="button" class="btn secondary" data-close>Skip for now</button></div>'
+    : '<div class="sheet-foot"><button class="btn" type="submit">Save</button></div>'}
       </form>`;
   };
   const capture = s => {
@@ -1729,11 +1745,12 @@ function setupForm(firstRun) {
   };
   openSheet('', s => {
     draw(s);
+    s.oninput = ev => { if (ev.target.id === 's-date') { capture(s); s.querySelectorAll('[data-asof]').forEach(l => { l.textContent = balanceLabel(); }); } };
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('addbank' in b.dataset) { capture(s); const at = rows.findIndex(r => r.kind === 'cash'); rows.splice(at < 0 ? rows.length : at, 0, { name: '', kind: 'bank', opening: '' }); draw(s); }
       else if (b.dataset.rm) { capture(s); rows.splice(+b.dataset.rm, 1); draw(s); }
-      else if ('close' in b.dataset) { if (firstRun) { db.settings.setupDone = true; persist(); } closeSheet(); render(); }
+      else if ('close' in b.dataset) { if (!firstRun) { askCloseSheet(); return; } db.settings.setupDone = true; persist(); closeSheet(); render(); }
     };
     s.onsubmit = ev => {
       ev.preventDefault();
@@ -1903,7 +1920,7 @@ function categoryForm(existing) {
 
 /** `nameOf` can name entries that have no note of their own. */
 function historyList(entries, nameOf = () => '') {
-  return `<div class="form-label detail-label">History</div>${entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, null, true, nameOf(e))).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}`;
+  return `<div class="form-label detail-label">History</div>${entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, null, true, nameOf(e), veil)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}`;
 }
 /** The one figure a page is about, with how far along it is (0 to 1) when that makes sense. */
 const leadFigure = (label, v, share, left, right = '') => `<div class="small muted">${label}</div><div class="big-figure">${v}</div>
@@ -1915,9 +1932,9 @@ function personDetail(id, scroll = 0) {
   const p = db.people.find(x => x.id === id); if (!p) return;
   const s = personSummary(p);
   openSheet(`
-    ${sheetHead(esc(p.name), '<button type="button" class="link-btn" data-rename>Rename</button>')}
-    ${leadFigure('Owes you', money(s.outstanding), s.lent ? (s.returned + s.writtenOff) / s.lent : null, s.lent ? `Returned ${money(s.returned)} of ${money(s.lent)}` : 'Nothing lent yet')}
-    ${s.writtenOff ? factRow('Written off', money(s.writtenOff)) : ''}
+    ${sheetHead(esc(p.name), sheetEye() + '<button type="button" class="link-btn" data-rename>Rename</button>')}
+    ${leadFigure('Owes you', veil(s.outstanding), s.lent ? (s.returned + s.writtenOff) / s.lent : null, s.lent ? `Returned ${veil(s.returned)} of ${veil(s.lent)}` : 'Nothing lent yet')}
+    ${s.writtenOff ? factRow('Written off', veil(s.writtenOff)) : ''}
     ${historyList(s.entries)}
     ${s.outstanding > 0.5 ? '<button class="btn danger" data-writeoff style="margin-top:12px">Won\'t come back: write off</button>' : ''}
     ${!s.used ? '<button class="btn danger" data-delperson>Delete</button>' : ''}
@@ -1993,9 +2010,9 @@ function committeeDetail(id, scroll = 0) {
   const installments = s.entries.filter(e => e.type === 'committee_pay').sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''));
   const nameOf = e => (e.type === 'committee_pay' ? `Installment ${installments.indexOf(e) + 1}` : 'Payout received');
   openSheet(`
-    ${sheetHead(esc(c.name), '<button type="button" class="link-btn" data-editcom>Edit</button>')}
-    ${leadFigure(owing ? 'Still to pay back' : 'Your money in it', `<span class="${owing ? 'bad' : ''}">${money(Math.abs(s.net))}</span>`, s.paidCount / c.months, `${s.paidCount} of ${esc(c.months)} installments paid`, `${money(c.installment)} a month`)}
-    ${factRow(s.received > 0 ? 'Payout received' : `Payout, turn ${esc(c.payoutTurn)}`, money(s.received > 0 ? s.received : s.total), s.received > 0 || !s.payoutMonth ? '' : esc(monthLabel(s.payoutMonth)))}
+    ${sheetHead(esc(c.name), sheetEye() + '<button type="button" class="link-btn" data-editcom>Edit</button>')}
+    ${leadFigure(owing ? 'Still to pay back' : 'Your money in it', `<span class="${owing ? 'bad' : ''}">${veil(Math.abs(s.net))}</span>`, s.paidCount / c.months, `${s.paidCount} of ${esc(c.months)} installments paid`, `${veil(c.installment)} a month`)}
+    ${factRow(s.received > 0 ? 'Payout received' : `Payout, turn ${esc(c.payoutTurn)}`, veil(s.received > 0 ? s.received : s.total), s.received > 0 || !s.payoutMonth ? '' : esc(monthLabel(s.payoutMonth)))}
     ${historyList(s.entries, nameOf)}
     <div class="sheet-foot two"><button class="btn" data-act="cpay">Pay installment</button><button class="btn secondary" data-act="cpayout">Payout received</button></div>`, el => {
     el.scrollTop = scroll;
@@ -2048,11 +2065,11 @@ function investmentForm(existing) {
 function investmentDetail(id, scroll = 0) {
   const inv = db.investments.find(i => i.id === id); if (!inv) return;
   const s = investmentSummary(inv);
-  const valRows = s.vals.map(v => `<li><div class="grow"><div>Value updated</div><div class="small muted">${esc(shortDate(v.date))}</div></div><span class="amt">${money(v.value)}</span>
+  const valRows = s.vals.map(v => `<li><div class="grow"><div>Value updated</div><div class="small muted">${esc(shortDate(v.date))}</div></div><span class="amt">${veil(v.value)}</span>
     <button class="btn small danger" data-delval="${esc(v.id)}" aria-label="Remove value">✕</button></li>`).reverse().join('');
   openSheet(`
-    ${sheetHead(esc(inv.name), '<button type="button" class="link-btn" data-editinv>Edit</button>')}
-    ${leadFigure('Worth now', money(s.current), null, `Put in ${money(s.invested)} · ${esc(inv.kind)}`)}
+    ${sheetHead(esc(inv.name), sheetEye() + '<button type="button" class="link-btn" data-editinv>Edit</button>')}
+    ${leadFigure('Worth now', veil(s.current), null, `Put in ${veil(s.invested)} · ${esc(inv.kind)}`)}
     ${returnStats(s)}
     <form id="val-form">
       <div class="row value-row">
@@ -2303,6 +2320,7 @@ $('#close-app').addEventListener('click', () => {
   setTimeout(() => toast('To close, swipe the app away from your recent apps'), 300);
 });
 $('#sheet-backdrop').addEventListener('click', () => askCloseSheet());
+$('#sheet').addEventListener('click', ev => { if (ev.target.closest('[data-eye]')) toggleAmounts(); });
 $('#sheet').addEventListener('input', ev => { sheetTyped = true; if ('money' in ev.target.dataset) commaInput(ev.target); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) askCloseSheet(); });
 

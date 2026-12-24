@@ -40,9 +40,9 @@ function lenderDetail(id, scroll = 0) {
   const p = db.people.find(x => x.id === id); if (!p) return;
   const s = borrowSummary(p);
   const owes = s.owed > 0.5;
-  openSheet(`${sheetHead(esc(p.name), '<button type="button" class="link-btn" data-rename>Rename</button>')}
-    ${leadFigure('You owe', money(Math.max(0, s.owed)), s.borrowed ? (s.paid + s.forgiven) / s.borrowed : null, `Paid back ${money(s.paid)} of ${money(s.borrowed)}`, owes && s.payBy ? payByText(s.payBy) : '')}
-    ${s.forgiven ? factRow('Let go', money(s.forgiven)) : ''}
+  openSheet(`${sheetHead(esc(p.name), sheetEye() + '<button type="button" class="link-btn" data-rename>Rename</button>')}
+    ${leadFigure('You owe', veil(Math.max(0, s.owed)), s.borrowed ? (s.paid + s.forgiven) / s.borrowed : null, `Paid back ${veil(s.paid)} of ${veil(s.borrowed)}`, owes && s.payBy ? payByText(s.payBy) : '')}
+    ${s.forgiven ? factRow('Let go', veil(s.forgiven)) : ''}
     ${historyList(s.entries)}
     ${owes ? '<button class="btn secondary" data-forgiven style="margin-top:12px">They let me keep the rest</button>' : ''}
     <div class="sheet-foot two">${(owes ? ['payback', 'borrow'] : ['borrow']).map((a, i) => `<button class="btn ${i ? 'secondary' : ''}" data-act="${a}">${a === 'borrow' ? 'Borrow more' : 'Pay back'}</button>`).join('')}</div>`, el => {
@@ -51,6 +51,7 @@ function lenderDetail(id, scroll = 0) {
     el.onclick = ev => {
       const b = ev.target.closest('button,[data-edit]'); if (!b) return;
       if ('close' in b.dataset) { closeSheet(); return; }
+      if ('eye' in b.dataset) return; // see toggleAmounts
       if ('rename' in b.dataset) { const n = prompt('Name', p.name); if (n && n.trim()) { p.name = n.trim().slice(0, 60); persist(); render(); lenderDetail(id); } return; }
       if ('forgiven' in b.dataset) {
         if (!confirm(`Mark ${money(s.owed)} as let go by ${p.name}? It counts as other income this month.`)) return;

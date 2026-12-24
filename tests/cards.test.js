@@ -34,6 +34,7 @@ test('purchases count when made, paying the bill does not, and what is owed is k
 
 test('the bill shows under Due now, can be corrected, and is paid as a transfer', async () => {
   const { page, context, errors, dialogs } = await openApp(withCard([buy(15200, '2026-12-05'), buy(8900, '2026-12-19')], { payDay: 24 }), at);
+  await page.evaluate(() => toggleAmounts(true));
   assert.match(await flat(page, '.due-card'), /Visa bill Due in 2 days · Rs 35,200/);
   assert.deepEqual(await page.evaluate(() => reminderPlan(new Date('2026-12-20T10:00:00')).map(x => x.title)), ['Visa bill: is due in 3 days', 'Visa bill: is due today']);
   await page.click('#view [data-card]');

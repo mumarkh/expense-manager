@@ -26,6 +26,7 @@ const data = (more = {}) => ({ ...baseData({
 const open = async (tab = 'invest', d = data()) => {
   const app = await openApp(d, { beforeLoad });
   await app.page.click(`.tabs button[data-tab="${tab}"]`);
+  await app.page.evaluate(() => toggleAmounts(true));
   app.sheet = async () => (await app.page.innerText('#sheet')).replace(/\s+/g, ' ');
   return app;
 };

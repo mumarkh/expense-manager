@@ -30,6 +30,7 @@ test('counts what was owned on the date, less debts, and only when it reaches th
 
 test('set up, bank deduction, payment and next year', async () => {
   const { page, context, errors } = await openApp(baseData(), at('2027-02-08'));
+  await page.evaluate(() => toggleAmounts(true));
   await page.click('.tabs button[data-tab="invest"]');
   await page.click('[data-zakat]');
   assert.match(await page.innerText('#z-hijri'), /1 Ramadan 1448/);
