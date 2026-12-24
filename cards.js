@@ -68,11 +68,7 @@ function cardDetail(id, scroll = 0) {
       if ('eye' in t.dataset) return; // see toggleAmounts
       if ('all' in t.dataset) { closeSheet(); VIEW_ACTIONS.accview(id); return; }
       if ('fix' in t.dataset) {
-        const v = prompt(`Amount on the bill of ${shortDate(b.date)}`, String(b.amount)); if (v === null) return;
-        const amount = /^[\s0.,]+$/.test(v) ? 0 : parseAmount(v);
-        if (amount === null) { toast('Enter a valid amount: digits only'); return; }
-        a.card.fixed = { date: b.date, amount };
-        persist(); render(); cardDetail(id); toast('Bill corrected');
+        askValue({ title: 'Correct the bill', label: `Amount on the bill of ${shortDate(b.date)}`, value: b.amount, money: true, back: () => cardDetail(id), save: amount => { a.card.fixed = { date: b.date, amount }; } });
         return;
       }
       sheetParent = () => cardDetail(id);
@@ -144,7 +140,7 @@ function cardForm(existing) {
       <div class="field"><label for="k-num">Last 4 digits (optional)</label><input id="k-num" inputmode="numeric" maxlength="4" value="${esc(existing?.number || '')}"></div>
       ${existing ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="k-closed" ${existing.closed ? 'checked' : ''}> Card is closed (hide it when adding entries)</label>` : ''}
       ${existing && !used ? '<button type="button" class="btn danger" data-delcard>Delete</button>' : ''}
-      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div></form>`, s => {
+      <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add credit card'}</button></div></form>`, s => {
     s.onclick = ev => {
       const t = ev.target.closest('button'); if (!t) return;
       if ('close' in t.dataset) askCloseSheet();

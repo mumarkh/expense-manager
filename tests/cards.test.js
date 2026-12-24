@@ -39,8 +39,12 @@ test('the bill shows under Due now, can be corrected, and is paid as a transfer'
   assert.deepEqual(await page.evaluate(() => reminderPlan(new Date('2026-12-20T10:00:00')).map(x => x.title)), ['Visa bill: is due in 3 days', 'Visa bill: is due today']);
   await page.click('#view [data-card]');
   assert.match(await flat(page, '#sheet'), /You owe Rs 44,100 Rs 155,900 of your Rs 200,000 limit is free Last bill, 10 Dec Rs 35,200 Pay by 24 Dec in 2 days/);
-  await page.evaluate(() => { window.prompt = () => '36,000'; });
   await page.click('[data-fix]');
+  assert.equal(await page.inputValue('#ask-value'), '35,200');
+  await page.fill('#ask-value', ''); await page.click('#sheet [type=submit]');
+  assert.equal(await page.isVisible('#ask-value'), true, 'an empty box does not make the bill 0');
+  await page.fill('#ask-value', '36000'); assert.equal(await page.inputValue('#ask-value'), '36,000');
+  await page.click('#sheet [type=submit]');
   assert.match(await flat(page, '#sheet'), /Last bill, 10 Dec Rs 36,000/);
   await page.click('#sheet [data-pay]');
   assert.equal(await page.inputValue('#k-amount'), '36,000');

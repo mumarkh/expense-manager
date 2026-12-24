@@ -103,6 +103,7 @@ function searchView() {
 function searchTyped(value) {
   ui.search.q = value; ui.search.shown = SEARCH_PAGE;
   $('#search-results').innerHTML = searchResults();
+  tapRowsAsButtons($('#search-results'));
 }
 
 function filterSheet() {

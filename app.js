@@ -126,7 +126,7 @@ const SOURCE_LABEL = { salary: 'Salary', transfer: 'Transfer received', other: '
 /* ---------------- Helpers ---------------- */
 
 const numFmt = new Intl.NumberFormat('en-PK', { maximumFractionDigits: 0 });
-const money = n => (n < 0 ? '-' : '') + 'Rs ' + numFmt.format(Math.abs(Math.round(n)));
+const money = n => (n < 0 ? '−' : '') + 'Rs ' + numFmt.format(Math.abs(Math.round(n)));
 /** Short amount for tight spaces, e.g. 950, 1.2K, 84K, 1.5M. */
 const shortMoney = n => {
   const v = Math.round(n);
@@ -918,10 +918,17 @@ function renderTopbar() {
 
 /** Rows that open something are announced as buttons and reachable by keyboard, unless they hold a button of their own. */
 function tapRowsAsButtons(root) {
-  for (const li of root.querySelectorAll('li.tap')) if (!li.querySelector('button')) { li.tabIndex = 0; li.setAttribute('role', 'button'); }
+  for (const li of root.querySelectorAll('li.tap')) {
+    if (li.querySelector('button')) continue;
+    // The button is inside the row, so the list is still read as a list.
+    const inner = document.createElement('div');
+    inner.className = 'tap-in'; inner.tabIndex = 0; inner.setAttribute('role', 'button');
+    if (li.hasAttribute('aria-expanded')) { inner.setAttribute('aria-expanded', li.getAttribute('aria-expanded')); li.removeAttribute('aria-expanded'); }
+    inner.append(...li.childNodes); li.append(inner);
+  }
 }
 document.addEventListener('keydown', ev => {
-  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('li.tap[role="button"]')) { ev.preventDefault(); ev.target.click(); }
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.tap-in')) { ev.preventDefault(); ev.target.click(); }
 });
 // The + button would cover amounts, so it steps aside while scrolling down and returns on the way up.
 let lastScroll = 0;
@@ -1076,7 +1083,7 @@ const VIEWS = {
     const f = flows(month);
     const recent = sortNewest(db.entries).slice(0, 4);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
-    return `${updateCard()}${backupReminder()}${dueCard()}
+    return `${updateCard()}${anythingDue() ? dueCard() + backupReminder() : backupReminder() + dueCard()}
       <div class="card money-card">
         <div class="money-label">Your money</div>
         <div class="money-total">${secret(totalInAccounts())}</div>
@@ -1202,7 +1209,7 @@ const SETTINGS_PAGES = {
             <div class="grow"><div class="title">${esc(a.name)}${a.closed ? ' <span class="small muted">(closed)</span>' : ''}</div><div class="small muted">${isCard(a) ? 'Credit card' : a.kind === 'cash' ? 'Cash' : 'Bank'} · started with ${secretText(a.opening || 0)}</div></div>
             ${secret(accountBalance(a.id))}<span class="muted">›</span></li>`).join('')}</ul>
         <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
-        <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Setup again</button></div>
+        <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Change starting balances</button></div>
       </div>` },
   categories: { title: 'Expense categories', html: () => `
       <div class="card">
@@ -1388,6 +1395,7 @@ function onAppResume() {
 // A sheet opened from another sheet (an entry opened from a spending list) sets sheetParent,
 // so closing it brings the list back instead of closing everything.
 let sheetParent = null;
+let sheetOpener = null; // what had the focus before a sheet opened
 // An open sheet owns one browser history entry, so the phone's back gesture closes it instead of leaving the app.
 let ownBackPending = false;
 // Something was typed in the open sheet, so leaving it by a tap outside or the back gesture asks first.
@@ -1399,6 +1407,7 @@ function redrawOpenSheet() { if (openedDetail && !$('#sheet').hidden) openedDeta
 const sheetHead = (title, extra = '') => `<div class="sheet-head"><h3>${title}</h3>${extra}<button type="button" class="sheet-x" data-close aria-label="Close">${ICON.close}</button></div>`;
 function openSheet(html, onMount) {
   const s = $('#sheet');
+  if (s.hidden) sheetOpener = document.activeElement;
   sheetTyped = false; openedDetail = null;
   if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
   s.onclick = null; s.onsubmit = null; s.oninput = null;
@@ -1408,7 +1417,12 @@ function openSheet(html, onMount) {
   document.body.style.overflow = 'hidden';
   onMount && onMount(s);
   tapRowsAsButtons(s);
+  // Screen readers hear its title, and the keyboard stays inside it.
+  s.setAttribute('aria-label', s.querySelector('h3')?.textContent || 'Form');
+  setBehindSheet(true);
+  if (!s.contains(document.activeElement)) s.focus({ preventScroll: true });
 }
+const setBehindSheet = on => { for (const x of document.querySelectorAll('.topbar, #view, #fab, .tabs')) x.inert = on; };
 function closeSheet(fromBack = false) {
   $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true;
   $('#sheet').innerHTML = '';
@@ -1417,6 +1431,9 @@ function closeSheet(fromBack = false) {
   sheetParent = null;
   if (parent) parent();
   if (!$('#sheet').hidden) return; // back on the sheet it was opened from, unless that is gone
+  setBehindSheet(false);
+  if (sheetOpener && sheetOpener.isConnected) sheetOpener.focus({ preventScroll: true });
+  sheetOpener = null;
   if (!fromBack && history.state && history.state.sheet) { ownBackPending = true; history.back(); }
 }
 /** Closes the sheet for the person, asking first when that would lose what they typed. */
@@ -1813,7 +1830,7 @@ function accountForm(existing) {
       ${existing ? `<label class="check"><input type="checkbox" id="a-closed" ${existing.closed ? 'checked' : ''}> Account is closed (hide it when adding entries)</label>` : ''}
       ${used ? '<p class="small muted">This account has entries, so it can be closed but not deleted.</p>' : ''}
       ${existing && !used ? '<button type="button" class="btn danger" data-delacct>Delete account</button>' : ''}
-      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div>
+      <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add account'}</button></div>
     </form>`, s => {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
@@ -1894,7 +1911,7 @@ function categoryForm(existing) {
       <div class="field"><label>Colour</label><div class="chips">${PALETTE.map(p => `<button type="button" class="chip swatch ${p === color ? 'active' : ''}" data-color="${p}" style="background:${p}" aria-label="Colour ${p}"></button>`).join('')}</div></div>
       ${existing ? '<button type="button" class="btn danger" data-delcat>Delete category</button>' : ''}
       ${existing && used ? `<p class="small muted">${used} expense(s) use this category. Deleting it moves them to "Other".</p>` : ''}
-      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div>
+      <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add category'}</button></div>
     </form>`, s => {
     const emojiIn = s.querySelector('#c-emoji'), nameIn = s.querySelector('#c-name'), iconName = s.querySelector('#c-icon-name');
     let iconPicked = !!existing; // once chosen by hand (or when editing), typing the name no longer changes the icon
@@ -1937,6 +1954,28 @@ function categoryForm(existing) {
 function historyList(entries, nameOf = () => '') {
   return `<div class="form-label detail-label">History</div>${entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, null, true, nameOf(e), veil)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>'}`;
 }
+/**
+ * Asks for one value on a sheet of its own, then goes back to the sheet it was opened from (`back`).
+ * `money` makes it an amount, where 0 is allowed; leaving it empty means 0 only when `emptyIsZero`. `save` gets the checked value.
+ */
+function askValue({ title, label, value, money: isMoney, emptyIsZero = false, hint = '', back, save }) {
+  sheetParent = back;
+  const shown = isMoney ? withCommas(String(value || (emptyIsZero ? '' : 0))) : value;
+  openSheet(`<form autocomplete="off" novalidate>${sheetHead(esc(title))}
+      <div class="field"><label for="ask-value">${esc(label)}</label><input id="ask-value" ${isMoney ? 'data-money inputmode="decimal" placeholder="Rs 0"' : 'maxlength="60"'} value="${esc(shown)}"></div>
+      ${hint ? `<p class="hint">${esc(hint)}</p>` : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div></form>`, s => {
+    const input = s.querySelector('#ask-value');
+    setTimeout(() => { if (input.isConnected) { input.focus(); input.select(); } }, 50);
+    s.onclick = ev => { if (ev.target.closest('[data-close]')) askCloseSheet(); };
+    s.onsubmit = ev => {
+      ev.preventDefault();
+      const typed = input.value.trim(), v = !isMoney ? typed : typed || emptyIsZero ? parseSigned(typed) : null;
+      if (isMoney ? v === null || v < 0 : !v) { toast(isMoney ? 'Enter a valid amount: digits only' : 'Enter a name'); input.focus(); return; }
+      save(v); persist(); render(); closeSheet(); toast('Saved');
+    };
+  });
+}
 /** The one figure a page is about, with how far along it is (0 to 1) when that makes sense. */
 const leadFigure = (label, v, share, left, right = '') => `<div class="small muted">${label}</div><div class="big-figure">${v}</div>
     ${share === null ? '' : `<div class="progress" aria-hidden="true"><div style="width:${Math.min(1, Math.max(0, share)) * 100}%"></div></div>`}
@@ -1962,7 +2001,7 @@ function personDetail(id, scroll = 0) {
       if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
       else if (b.dataset.act) entryForm(null, { action: b.dataset.act, personId: id });
       else if ('close' in b.dataset) closeSheet();
-      else if ('rename' in b.dataset) { const n = prompt('Name', p.name); if (n && n.trim()) { p.name = n.trim(); persist(); render(); personDetail(id); } }
+      else if ('rename' in b.dataset) askValue({ title: 'Rename', label: 'Name', value: p.name, back: () => personDetail(id), save: n => { p.name = n; } });
       else if ('writeoff' in b.dataset) {
         if (confirm(`Write off ${money(s.outstanding)} that ${p.name} owes you? It will count against this month's savings.`)) {
           db.entries.push({ id: uid(), type: 'writeoff', action: 'writeoff', amount: s.outstanding, date: today(), personId: id, note: '', createdAt: new Date().toISOString(), origin: 'manual' });
@@ -1989,7 +2028,7 @@ function committeeForm(existing) {
       </div>
       <p class="hint" id="m-sum"></p>
       ${existing && !committeeSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delcom>Delete committee</button>' : ''}
-      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div>
+      <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add committee'}</button></div>
     </form>`, s => {
     const upd = () => {
       const inst = parseAmount(s.querySelector('#m-inst').value) || 0, n = parseInt(s.querySelector('#m-months').value, 10) || 0;

@@ -52,7 +52,7 @@ function lenderDetail(id, scroll = 0) {
       const b = ev.target.closest('button,[data-edit]'); if (!b) return;
       if ('close' in b.dataset) { closeSheet(); return; }
       if ('eye' in b.dataset) return; // see toggleAmounts
-      if ('rename' in b.dataset) { const n = prompt('Name', p.name); if (n && n.trim()) { p.name = n.trim().slice(0, 60); persist(); render(); lenderDetail(id); } return; }
+      if ('rename' in b.dataset) { askValue({ title: 'Rename', label: 'Name', value: p.name, back: () => lenderDetail(id), save: n => { p.name = n; } }); return; }
       if ('forgiven' in b.dataset) {
         if (!confirm(`Mark ${money(s.owed)} as let go by ${p.name}? It counts as other income this month.`)) return;
         db.entries.push({ id: uid(), type: 'forgiven', action: 'forgiven', amount: s.owed, date: today(), personId: id, note: '', createdAt: new Date().toISOString(), origin: 'manual' });
