@@ -25,7 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Saves a backup where the person chooses, through Android's own "save file" screen.
+ * Saves a backup, or a monthly report as PDF, where the person chooses, through Android's own "save file" screen.
  *
  * save({ name }): the page first writes the file to the app's cache. Only its name is passed here,
  * because Android limits how much a waiting call may hold while the other screen is open.
@@ -46,12 +46,12 @@ public class BackupFilePlugin extends Plugin {
     public void save(PluginCall call) {
         File source = source(call);
         if (source == null || !source.isFile()) {
-            call.reject("the backup file was not prepared");
+            call.reject("the file was not prepared");
             return;
         }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/json");
+        intent.setType(source.getName().endsWith(".pdf") ? "application/pdf" : "application/json");
         intent.putExtra(Intent.EXTRA_TITLE, source.getName());
         try {
             startActivityForResult(call, intent, "placeChosen");
@@ -82,7 +82,7 @@ public class BackupFilePlugin extends Plugin {
                 source.delete();
                 call.resolve(ret);
             } catch (Exception e) {
-                // Do not leave a half-written file that looks like a backup.
+                // Do not leave a half-written file that looks complete.
                 try {
                     DocumentsContract.deleteDocument(getContext().getContentResolver(), target);
                 } catch (Exception ignored) {
@@ -96,7 +96,7 @@ public class BackupFilePlugin extends Plugin {
     /** The file in the app's cache, or null for a name that points anywhere else. */
     private File source(PluginCall call) {
         String name = call.getString("name", "");
-        if (name == null || !name.matches("[A-Za-z0-9-]+\\.json")) return null;
+        if (name == null || !name.matches("[A-Za-z0-9-]+\\.(json|pdf)")) return null;
         return new File(getContext().getCacheDir(), name);
     }
 
