@@ -21,7 +21,7 @@ test('Spending opens first: the total, the change, every area, and how it was pa
   const { page, context, errors, text } = await open(baseData({ entries: [
     buy(1000, '2026-04-05'), buy(3000, '2026-05-02'), buy(1000, '2026-05-03', 'groceries', { action: 'spend', method: 'cash', accountId: 'cash' }),
   ] }), 'reports');
-  assert.match(await text(), /Spent so far Rs 4,000 ▲ Rs 3,000 more than by 10 Apr/);
+  assert.match(await text(), /Spent so far Rs 4,000 Average per day Rs 400 10 days ▲ Rs 3,000 more than by 10 Apr/);
   assert.match(await text(), /Rs 3,000 75%[\s\S]*Rs 1,000 25%/);
   assert.match(await text(), /How you paid HBL 75%, CASH 25%/);
   await page.click('[data-repopen="paid"]');
@@ -123,4 +123,26 @@ test('How you paid: one list of accounts, with the split by method and no figure
   assert.deepEqual(pdf, ['HBL 77% 5,000', 'HBL, POS / card 46% 3,000', 'HBL, Bank transfer 31% 2,000', 'CASH 15% 1,000', 'Meezan 8% 500', 'POS / card, all accounts 54% 3,500']);
   await context.close();
   assert.deepEqual(errors, []);
+});
+
+test('the average per day counts the days up to today, from the day tracking started', async () => {
+  const d = baseData({ entries: [buy(1000, '2026-04-30'), buy(3000, '2026-05-02'), buy(1000, '2026-05-09'), buy(700, '2026-05-20')] });
+  let { page, context, errors, text } = await open(d, 'home');
+  assert.match(await text('#month-card .per-day'), /^Average per day Rs 400 10 days$/, 'an expense dated ahead is not part of it');
+  await page.click('.tabs button[data-tab="reports"]');
+  await page.click('[data-rep="-1"]');
+  assert.match(await text('.per-day'), /Rs 33 30 days$/, 'a finished month counts all its days');
+  await context.close();
+  assert.deepEqual(errors, []);
+
+  const opened = async (openingDate, entries) => {
+    const app = await openApp({ ...baseData({ entries }), settings: { ...baseData().settings, openingDate } }, { beforeLoad });
+    const found = await app.page.locator('.per-day').allInnerTexts();
+    await app.context.close();
+    assert.deepEqual(app.errors, []);
+    return found.map(flat);
+  };
+  assert.deepEqual(await opened('2026-05-06', [buy(1000, '2026-05-08')]), ['Average per day Rs 200 5 days since 6 May']);
+  assert.deepEqual(await opened('2026-05-10', [buy(1000, '2026-05-10')]), [], 'on the first day it would only repeat the total');
+  assert.deepEqual(await opened('2026-05-01', []), [], 'nothing spent');
 });

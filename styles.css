@@ -417,6 +417,9 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .split { display: flex; gap: 2px; height: 12px; margin: 10px 0 0; border-radius: 6px; overflow: hidden; }
 .split > div { background: var(--brand); }
 .split > .spent { background: #c4703a; }
+.spent-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; }
+.spent-head > div { min-width: 0; overflow-wrap: anywhere; }
+.per-day b { font-size: 1.08rem; font-variant-numeric: tabular-nums; }
 .split-text { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 6px; }
 .split-text .saved { color: var(--brand); }
 .area-label { margin: 16px 0 0; }
