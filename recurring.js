@@ -236,7 +236,7 @@ function recurringConfirm(id) {
     <div class="row between"><h3 style="margin:0">${esc(recurEmoji(r))} ${esc(r.name)}</h3><button type="button" class="btn small secondary" data-edititem>Edit</button></div>
     <p class="small muted" style="margin:4px 0 12px">${over ? 'All installments are paid.' : `${dueText(r.next)} · ${esc(prettyDate(r.next))}`}</p>
     ${ok ? `<form autocomplete="off">
-      <div class="field"><input class="amount-input" id="r-amount" inputmode="decimal" value="${esc(expectedAmount(r))}" aria-label="Amount in PKR"></div>
+      <div class="field"><input class="amount-input" id="r-amount" data-money inputmode="decimal" value="${esc(withCommas(String(expectedAmount(r))))}" aria-label="Amount in PKR"></div>
       ${last ? `<p class="hint" style="text-align:center">Last time: ${money(last.amount)} on ${esc(shortDate(last.date))}</p>` : ''}
       <div class="field"><label>${out ? 'Paid from' : 'Received in'}</label><div id="r-acc">${chipRow('accountId', accs, accountId)}</div></div>
       <div class="field"><label for="r-date">${kind === 'income' ? 'Received on' : 'Paid on'}</label><input type="date" id="r-date" value="${today()}"></div>
@@ -320,7 +320,7 @@ function recurringForm(existing) {
       <h3>${existing ? 'Edit recurring entry' : 'New recurring entry'}</h3>
       <form autocomplete="off">
       <div class="field"><label for="r-name">Name</label><input id="r-name" maxlength="60" value="${esc(st.name)}" placeholder="${{ expense: 'e.g. House rent', income: 'e.g. Salary', committee: 'e.g. Office committee', investment: 'e.g. Monthly mutual fund' }[st.kind]}"></div>
-      <div class="field"><label for="r-amount">${st.varies ? 'Usual amount' : 'Amount'}</label><input id="r-amount" inputmode="decimal" placeholder="Rs 0" value="${esc(st.amount)}"></div>
+      <div class="field"><label for="r-amount">${st.varies ? 'Usual amount' : 'Amount'}</label><input id="r-amount" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(st.amount)))}"></div>
       <div class="field">${seg('varies', [['', 'Same every time'], ['1', 'Changes each time']], st.varies ? '1' : '')}</div>
       <div class="field"><label>Type</label>${chipRow('kind', RECUR_KINDS, st.kind)}</div>
       ${extra}

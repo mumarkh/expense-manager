@@ -2,7 +2,7 @@
 // Money logic: balances, ATM withdrawals, savings, lending, committees, investments, periods, migration.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, openNewEntry, baseData, entry, teardown, STORE_KEY } = require('./helpers');
+const { openApp, openNewEntry, pickAction, baseData, entry, teardown, STORE_KEY } = require('./helpers');
 
 after(teardown);
 
@@ -203,13 +203,12 @@ test('end to end: adding an expense and an ATM withdrawal through the screen', a
   // Card purchase of Rs 1,250.50 from HBL
   await openNewEntry(page);
   await page.fill('#f-amount', '1,250.50');
-  await page.click('#sheet button[data-set="action"][data-v="pos"]');
-  await page.click('#sheet button[data-set="categoryId"][data-v="groceries"]');
+  await pickAction(page, 'pos', 'groceries');
   await page.click('#sheet button[type="submit"]');
   // ATM withdrawal of Rs 10,000
   await openNewEntry(page);
   await page.fill('#f-amount', '10000');
-  await page.click('#sheet button[data-set="action"][data-v="atm"]');
+  await pickAction(page, 'atm');
   await page.click('#sheet button[type="submit"]');
   const hidden = await page.innerText('#view');
   await page.click('#eye-all'); // balances start hidden

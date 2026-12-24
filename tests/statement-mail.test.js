@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const zlib = require('node:zlib');
-const { openApp, openNewEntry, baseData, teardown, openSettings } = require('./helpers');
+const { openApp, openNewEntry, pickAction, baseData, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 
@@ -49,6 +49,7 @@ test('connecting checks the link and address, then keeps the statement up to dat
   await page.click('.tabs button[data-tab="home"]');
   await openNewEntry(page);
   await page.fill('#f-amount', '4321');
+  await pickAction(page, 'pos');
   await page.click('#sheet [type=submit]');
   await page.waitForFunction(() => statementMail && !statementMail.pending && !mailBusy);
   assert.match(calls.at(-1).statements[0].html, /4,321/);

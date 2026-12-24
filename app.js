@@ -167,6 +167,24 @@ function parseSigned(v) {
   return Math.abs(n) <= MAX_AMOUNT ? n : null;
 }
 
+/** Puts commas in an amount being typed, or returns it as it is when it is not a plain number yet. */
+function withCommas(v) {
+  const t = v.replace(/,/g, '');
+  if (!/^-?\d+(\.\d*)?$/.test(t)) return v;
+  const [whole, dec] = t.split('.');
+  return whole.replace(/\B(?=(\d{3})+$)/g, ',') + (dec === undefined ? '' : '.' + dec);
+}
+/** Same, for an input box: the cursor stays after the digit just typed. */
+function commaInput(el) {
+  const after = el.value.slice(el.selectionStart).replace(/,/g, '').length, v = withCommas(el.value);
+  if (v === el.value) return;
+  el.value = v;
+  let i = v.length;
+  for (let left = after; left > 0; i--) if (v[i - 1] !== ',') left--;
+  if (v[i - 1] === ',') i--;
+  el.setSelectionRange(i, i);
+}
+
 /** A real calendar date "YYYY-MM-DD" between 1900 and 2199. */
 function isValidDate(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -646,11 +664,18 @@ function entryRow(e, accId) {
 }
 const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
-function toast(msg) {
-  if (Store.failed) msg = 'Could not save: phone storage is full. Save a backup, then free some space.';
+/** A short message at the bottom. `undo` (optional) adds an Undo button; it returns the message to show afterwards. */
+function toast(msg, undo) {
+  if (Store.failed) { msg = 'Could not save: phone storage is full. Save a backup, then free some space.'; undo = null; }
   const t = $('#toast');
   t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2200);
+  if (undo) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'Undo';
+    b.onclick = () => { const done = undo(); redrawOpenSheet(); render(); toast(done || 'Could not undo'); };
+    t.append(b);
+  }
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), undo ? 6000 : 2200);
 }
 const stat = (label, value, extra = '', cls = '') => `<div class="stat ${cls}"><div class="label">${label}</div><div class="value">${value}</div>${extra}</div>`;
 
@@ -1219,8 +1244,16 @@ function onAppResume() {
 let sheetParent = null;
 // An open sheet owns one browser history entry, so the phone's back gesture closes it instead of leaving the app.
 let ownBackPending = false;
+// Something was typed in the open sheet, so leaving it by a tap outside or the back gesture asks first.
+let sheetTyped = false;
+// Draws the open list or detail sheet again after an undo; null on forms, which keep what was typed.
+let openedDetail = null;
+function redrawOpenSheet() { if (openedDetail && !$('#sheet').hidden) openedDetail(); }
+/** Fixed top of a sheet: its title (HTML, so escape names with esc) and one ✕. */
+const sheetHead = (title, extra = '') => `<div class="sheet-head"><h3>${title}</h3>${extra}<button type="button" class="sheet-x" data-close aria-label="Close">${ICON.close}</button></div>`;
 function openSheet(html, onMount) {
   const s = $('#sheet');
+  sheetTyped = false; openedDetail = null;
   if (!(history.state && history.state.sheet)) history.pushState({ sheet: true }, '');
   s.onclick = null; s.onsubmit = null; s.oninput = null;
   s.innerHTML = html;
@@ -1235,8 +1268,17 @@ function closeSheet(fromBack = false) {
   document.body.style.overflow = '';
   const parent = sheetParent;
   sheetParent = null;
-  if (parent) { parent(); return; }
+  if (parent) parent();
+  if (!$('#sheet').hidden) return; // back on the sheet it was opened from, unless that is gone
   if (!fromBack && history.state && history.state.sheet) { ownBackPending = true; history.back(); }
+}
+/** Closes the sheet for the person, asking first when that would lose what they typed. */
+function askCloseSheet(fromBack = false) {
+  if (sheetTyped && !confirm('Leave without saving? What you typed will be lost.')) {
+    if (fromBack) history.pushState({ sheet: true }, '');
+    return;
+  }
+  closeSheet(fromBack);
 }
 window.addEventListener('popstate', () => {
   if (ownBackPending) {
@@ -1244,7 +1286,7 @@ window.addEventListener('popstate', () => {
     ownBackPending = false;
     if (ui.settingsPage && !(history.state && history.state.page)) history.pushState({ page: true }, '');
     if (!$('#sheet').hidden) history.pushState({ sheet: true }, '');
-  } else if (!$('#sheet').hidden) closeSheet(true);
+  } else if (!$('#sheet').hidden) askCloseSheet(true);
   else if (ui.settingsPage) closeSettingsPage();
 });
 
@@ -1286,6 +1328,7 @@ function spendDetail(q) {
       : '<div class="empty">No expenses here any more.</div>'}
     <div class="btn-row"><button class="btn secondary" data-close>Close</button></div>`, s => {
     if (q.scroll) s.scrollTop = q.scroll;
+    openedDetail = () => spendDetail({ ...q, scroll: s.scrollTop });
     s.onclick = ev => {
       const b = ev.target.closest('button,[data-edit]'); if (!b) return;
       if (b.dataset.edit) {
@@ -1305,79 +1348,117 @@ function defaultAccountId() {
   if (open.some(a => a.id === db.settings.lastAccount)) return db.settings.lastAccount;
   return (open.find(a => a.kind === 'bank') || open[0] || db.accounts[0]).id;
 }
-const actionsFor = (acc, dir) => ACTIONS.filter(a => a.dir === dir && (!a.kinds || a.kinds.includes(acc.kind)));
+/* The form asks first what happened: money spent, received or moved. Nothing that decides where an
+   amount is counted is guessed: a category, and what was received or moved, must be picked. */
+const ENTRY_MODES = {
+  spent: { name: 'Spent', actions: ['pos', 'online', 'sendpay', 'spend'] },
+  received: { name: 'Received', ask: 'What did you receive?', missing: 'Choose what you received', actions: ['salary', 'received', 'otherin', 'found', 'repay', 'cpayout', 'divest'] },
+  moved: { name: 'Moved', ask: 'Where did it go? Not counted as spending.', missing: 'Choose where the money went', actions: ['atm', 'move', 'cpay', 'invest', 'lend'] },
+};
+const ENTRY_HINT = {
+  atm: 'Added to your cash', move: 'Between your own accounts', lend: 'You expect it back',
+  repay: 'Lowers what they owe you, not income', cpayout: 'Your own money back, not income', divest: 'Your own money back, not income',
+};
+const modeOf = actionId => Object.keys(ENTRY_MODES).find(m => ENTRY_MODES[m].actions.includes(actionId));
+const fitsAccount = (a, acc) => !a.kinds || a.kinds.includes(acc.kind);
+/** What an entry was recorded as. Entries from old backups may not say, so it is worked out from their type. */
+function actionOf(e) {
+  const same = ACTIONS.filter(a => a.type === e.type), acc = accById(e.accountId);
+  return same.find(a => a.id === e.action) || same.find(a => fitsAccount(a, acc) && (a.method || a.source) === (e.method || e.source))
+    || same.find(a => fitsAccount(a, acc)) || same[0];
+}
+/** Categories with the most used of the last 90 days first. */
+function categoriesByUse() {
+  const from = isoDate(addDays(new Date(), -90)), uses = new Map();
+  for (const e of db.entries) if (e.type === 'expense' && e.date >= from) uses.set(e.categoryId, (uses.get(e.categoryId) || 0) + 1);
+  return [...db.categories].sort((a, b) => (uses.get(b.id) || 0) - (uses.get(a.id) || 0));
+}
+const CATS_SHOWN = 7;
 
 function entryForm(existing, preset = {}) {
-  const st = existing
-    ? { ...existing, dir: actionById(existing.action)?.dir || (delta(existing, existing.accountId) >= 0 ? 'in' : 'out'), amount: String(existing.amount) }
-    : { accountId: defaultAccountId(), dir: 'out', action: null, amount: '', date: today(), note: '', categoryId: db.categories[0]?.id, ...preset };
-  if (!existing && preset.action) st.dir = actionById(preset.action).dir;
   if (existing && existing.type === 'writeoff') return writeoffEdit(existing);
+  const st = existing ? { ...existing, action: actionOf(existing).id, amount: withCommas(String(existing.amount)) }
+    : { accountId: defaultAccountId(), action: null, amount: '', date: today(), note: '', ...preset };
+  st.amount = withCommas(String(st.amount));
+  st.mode = modeOf(st.action) || 'spent';
+  st.open = null; // the row whose choices are showing: 'account' or 'method'
+  const cats = categoriesByUse();
+  if (st.categoryId && cats.findIndex(c => c.id === st.categoryId) >= CATS_SHOWN) cats.unshift(...cats.splice(cats.findIndex(c => c.id === st.categoryId), 1));
+  const usable = list => list.filter(a => !a.closed || a.id === st.accountId || a.id === st.toAccountId);
 
-  const fixAction = () => {
-    const acc = accById(st.accountId);
-    const list = actionsFor(acc, st.dir);
-    if (!list.some(a => a.id === st.action)) st.action = list[0]?.id;
+  /** Keeps the choices possible for the account and picks what has only one answer. */
+  const settleChoices = () => {
+    const acc = accById(st.accountId), fits = id => id && fitsAccount(actionById(id), acc);
+    if (st.mode === 'spent') { if (!fits(st.action) || modeOf(st.action) !== 'spent') st.action = acc.kind === 'cash' ? 'spend' : 'pos'; }
+    else if (st.action && !fits(st.action)) st.action = { otherin: 'found', received: 'found', found: 'otherin' }[st.action] || null;
+    const need = st.action && actionById(st.action).needs;
+    const only = (key, items) => { if (!items.some(x => x.id === st[key])) st[key] = items.length === 1 ? items[0].id : null; };
+    if (need === 'cashAccount') only('toAccountId', usable(db.accounts).filter(a => a.kind === 'cash' && a.id !== st.accountId));
+    if (need === 'toAccount') only('toAccountId', usable(db.accounts).filter(a => a.id !== st.accountId));
+    if (need === 'committee') only('committeeId', db.committees);
+    if (need === 'investment') only('investmentId', db.investments);
+    if (need === 'person' && !st.newPerson) only('personId', db.people);
   };
-  fixAction();
+
+  /** The choices that belong to the picked action, shown right under it. */
+  const targetHtml = () => {
+    const need = actionById(st.action).needs, others = usable(db.accounts).filter(a => a.id !== st.accountId);
+    const pick = (label, key, items, none) => (items.length ? `<div class="field"><label>${label}</label>${chipRow(key, items, st[key])}</div>` : `<p class="hint bad">${none}</p>`);
+    if (need === 'cashAccount') { const cash = others.filter(a => a.kind === 'cash'); return cash.length === 1 ? '' : pick('Cash goes to', 'toAccountId', cash, 'Add a cash account in Settings first.'); }
+    if (need === 'toAccount') return pick('To account', 'toAccountId', others, 'Add another account in Settings first.');
+    if (need === 'committee') return pick('Which committee?', 'committeeId', db.committees, 'Create the committee first on the Savings tab.');
+    if (need === 'investment') return pick('Which investment?', 'investmentId', db.investments, 'Create the investment first on the Savings tab.');
+    if (need !== 'person') return '';
+    const people = db.people.map(p => ({ id: p.id, name: p.name }));
+    if (st.action === 'repay') return pick('Who returned it?', 'personId', people, 'You have not lent money to anyone yet.');
+    const typing = st.newPerson || !people.length;
+    return `<div class="field"><label>Who did you lend to?</label>${people.length ? chipRow('personId', people, typing ? null : st.personId) : ''}
+      ${typing ? `<input id="f-newperson" placeholder="Name of the person" aria-label="Name of the person" maxlength="40" value="${esc(st.newPersonName || '')}" style="margin-top:8px">`
+        : '<button type="button" class="chip" data-newperson style="margin-top:8px">+ Someone new</button>'}</div>`;
+  };
+
+  const categoryHtml = () => {
+    const shown = st.allCats || cats.length <= CATS_SHOWN + 1 ? cats : cats.slice(0, CATS_SHOWN);
+    return `<div class="form-label" id="f-cats">What was it for?</div><div class="cat-grid" role="group" aria-labelledby="f-cats">${shown.map(c =>
+      `<button type="button" class="cat-tile" data-set="categoryId" data-v="${esc(c.id)}" aria-pressed="${c.id === st.categoryId}"><b aria-hidden="true">${esc(c.emoji)}</b><span>${esc(c.name)}</span></button>`).join('')}
+      ${shown.length < cats.length ? '<button type="button" class="cat-tile" data-allcats><b aria-hidden="true">⋯</b><span>More</span></button>' : ''}</div>`;
+  };
+  const actionHtml = acc => {
+    // An ATM withdrawal is offered for cash too: picking it switches to a bank account.
+    const offered = ENTRY_MODES[st.mode].actions.map(actionById).filter(a => fitsAccount(a, acc) || (a.id === 'atm' && !existing && openAccounts().some(x => x.kind === 'bank')));
+    return `<div class="form-label">${ENTRY_MODES[st.mode].ask}</div><ul class="list pick-list">${offered.map(a => {
+      const on = a.id === st.action;
+      return `<li><button type="button" class="pick-row" data-set="action" data-v="${a.id}" aria-pressed="${on}"><span class="emoji" aria-hidden="true">${a.emoji}</span>
+        <span class="grow"><span>${esc(a.label)}</span>${ENTRY_HINT[a.id] ? `<span class="small muted">${ENTRY_HINT[a.id]}</span>` : ''}</span><i class="tick" aria-hidden="true">${on ? '✓' : ''}</i></button>
+        ${on ? targetHtml() : ''}</li>`;
+    }).join('')}</ul>`;
+  };
+  /** A setting on one line that opens its choices when tapped. */
+  const formRow = (key, label, value, choices) => `<button type="button" class="form-row" data-open="${key}" aria-expanded="${st.open === key}"><span class="l">${label}</span><span class="grow title">${value}</span><span class="chev muted">${ICON.chevron}</span></button>
+    ${st.open === key ? `<div class="form-choices">${choices}</div>` : ''}`;
+  const dateText = d => (d === today() ? 'Today' : d === isoDate(addDays(new Date(), -1)) ? 'Yesterday' : isValidDate(d) ? prettyDate(d) : 'Choose a date');
 
   const draw = s => {
-    const acc = accById(st.accountId);
-    const act = actionById(st.action);
-    const accList = db.accounts.filter(a => !a.closed || a.id === st.accountId);
-    const cashAccs = db.accounts.filter(a => a.kind === 'cash' && a.id !== st.accountId && (!a.closed || a.id === st.toAccountId));
-    const otherAccs = db.accounts.filter(a => a.id !== st.accountId && (!a.closed || a.id === st.toAccountId));
-    if (act.needs === 'cashAccount' && !cashAccs.some(a => a.id === st.toAccountId)) st.toAccountId = cashAccs[0]?.id;
-    if (act.needs === 'toAccount' && !otherAccs.some(a => a.id === st.toAccountId)) st.toAccountId = otherAccs[0]?.id;
-    if (act.needs === 'committee' && !db.committees.some(c => c.id === st.committeeId)) st.committeeId = db.committees[0]?.id;
-    if (act.needs === 'investment' && !db.investments.some(i => i.id === st.investmentId)) st.investmentId = db.investments[0]?.id;
-    if (act.needs === 'person' && !st.newPerson && !db.people.some(p => p.id === st.personId)) st.personId = db.people[0]?.id;
-
-    let extra = '';
-    if (act.needs === 'category') extra = `<div class="field"><label>What was it for?</label>${chipRow('categoryId', db.categories, st.categoryId)}</div>`;
-    else if (act.needs === 'cashAccount') extra = cashAccs.length
-      ? (cashAccs.length > 1 ? `<div class="field"><label>Cash goes to</label>${chipRow('toAccountId', cashAccs, st.toAccountId)}</div>` : '') + `<p class="hint">The same amount is added to ${esc(accById(st.toAccountId).name)} automatically. Not counted as spending.</p>`
-      : '<p class="hint bad">Add a cash account in Settings first.</p>';
-    else if (act.needs === 'toAccount') extra = otherAccs.length
-      ? `<div class="field"><label>To account</label>${chipRow('toAccountId', otherAccs, st.toAccountId)}</div><p class="hint">Moving your own money. Not counted as income or spending.</p>`
-      : '<p class="hint bad">Add another account in Settings first.</p>';
-    else if (act.needs === 'person') extra = `<div class="field"><label>${st.action === 'lend' ? 'Lent to' : 'Returned by'}</label>
-        ${db.people.length ? chipRow('personId', db.people.map(p => ({ id: p.id, name: p.name })), st.newPerson ? null : st.personId) : ''}
-        ${st.action === 'lend' ? (st.newPerson || !db.people.length
-          ? `<input id="f-newperson" placeholder="Name of the person" maxlength="40" value="${esc(st.newPersonName || '')}" style="margin-top:8px">`
-          : '<button type="button" class="chip" data-newperson style="margin-top:8px">+ Someone new</button>') : (db.people.length ? '' : '<p class="hint bad">You have not lent money to anyone yet.</p>')}</div>
-        <p class="hint">${st.action === 'lend' ? 'Counts as part of your savings, since you expect it back.' : 'Lowers what they owe you. Not counted as income.'}</p>`;
-    else if (act.needs === 'committee') extra = db.committees.length
-      ? `<div class="field"><label>Committee</label>${chipRow('committeeId', db.committees, st.committeeId)}</div>`
-        + (st.committeeId && !existing && !st.amount ? '' : '')
-        + `<p class="hint">${st.action === 'cpay' ? 'Before your payout this counts as savings; after it, it pays back what you received.' : 'Not income: it is your own committee money coming back.'}</p>`
-      : '<p class="hint bad">Create the committee first on the Savings tab.</p>';
-    else if (act.needs === 'investment') extra = db.investments.length
-      ? `<div class="field"><label>Investment</label>${chipRow('investmentId', db.investments, st.investmentId)}</div>`
-      : '<p class="hint bad">Create the investment first on the Savings tab.</p>';
-    else if (act.type === 'income') extra = '<p class="hint">Counts as income.</p>';
-
+    settleChoices();
+    const acc = accById(st.accountId), act = st.action && actionById(st.action), top = s.scrollTop;
+    const button = existing ? 'Save changes' : act?.type === 'expense' ? 'Add expense' : act?.type === 'income' ? 'Add income' : act?.id === 'atm' ? 'Add ATM withdrawal' : 'Add entry';
+    const methods = ENTRY_MODES.spent.actions.map(actionById).filter(a => fitsAccount(a, acc)).map(a => ({ id: a.id, name: METHOD_LABEL[a.method] }));
     s.innerHTML = `
-      <h3>${existing ? 'Edit entry' : 'New entry'}</h3>
       <form autocomplete="off">
-      <div class="field"><input class="amount-input" id="f-amount" inputmode="decimal" placeholder="Rs 0" value="${esc(st.amount)}" aria-label="Amount in PKR"></div>
-      <div class="field"><label>Account</label>${chipRow('accountId', accList, st.accountId)}</div>
-      <div class="seg" style="margin-bottom:12px">
-        <button type="button" data-set="dir" data-v="out" class="${st.dir === 'out' ? 'active' : ''}">Money out</button>
-        <button type="button" data-set="dir" data-v="in" class="${st.dir === 'in' ? 'active' : ''}">Money in</button>
+      ${sheetHead(existing ? 'Edit entry' : 'New entry')}
+      <div class="seg">${Object.entries(ENTRY_MODES).map(([id, m]) => `<button type="button" data-set="mode" data-v="${id}" class="${st.mode === id ? 'active' : ''}" aria-pressed="${st.mode === id}">${m.name}</button>`).join('')}</div>
+      <label class="big-amount"><span>Rs</span><input id="f-amount" data-money inputmode="decimal" placeholder="0" value="${esc(st.amount)}" aria-label="Amount in PKR"></label>
+      ${st.mode === 'spent' ? categoryHtml() : actionHtml(acc)}
+      <div class="form-rows">
+        ${formRow('account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts), st.accountId))}
+        ${st.mode === 'spent' && methods.length > 1 ? formRow('method', 'Paid by', esc(METHOD_LABEL[act.method]), chipRow('action', methods, st.action)) : ''}
+        <label class="form-row"><span class="l">Date</span><span class="grow title" id="f-datetext">${esc(dateText(st.date))}</span><span class="chev muted">${ICON.chevron}</span><input type="date" id="f-date" value="${esc(st.date)}" aria-label="Date"></label>
+        <label class="form-row"><span class="l">Note</span><input id="f-note" class="grow" value="${esc(st.note)}" placeholder="Optional, e.g. Imtiaz" maxlength="120"></label>
       </div>
-      <div class="field"><label>${st.dir === 'out' ? 'Money going out as' : 'Money coming in as'}</label>${chipRow('action', actionsFor(acc, st.dir).map(a => ({ id: a.id, name: a.label, emoji: a.emoji })), st.action)}</div>
-        ${extra}
-        <div class="row">
-          <div class="field grow"><label for="f-date">Date</label><input type="date" id="f-date" value="${esc(st.date)}"></div>
-        </div>
-        <div class="field"><label for="f-note">Note (optional)</label><input id="f-note" value="${esc(st.note)}" placeholder="${act.method === 'transfer' ? 'e.g. school fee, paid to whom' : 'e.g. Imtiaz weekly shopping'}" maxlength="120"></div>
-        <button class="btn" type="submit">${existing ? 'Save changes' : 'Add'}</button>
-        <div class="btn-row">
-          ${existing ? '<button type="button" class="btn danger" data-del>Delete</button>' : ''}
-          <button type="button" class="btn secondary" data-close>Cancel</button>
-        </div>
+      ${existing ? '<button type="button" class="btn danger" data-del style="margin-top:14px">Delete entry</button>' : ''}
+      <div class="sheet-foot"><button class="btn" type="submit">${button}</button></div>
       </form>`;
+    s.scrollTop = top;
   };
 
   const capture = s => {
@@ -1390,26 +1471,37 @@ function entryForm(existing, preset = {}) {
   openSheet('', s => {
     draw(s);
     if (!existing) setTimeout(() => s.querySelector('#f-amount')?.focus(), 50);
+    s.oninput = ev => { if (ev.target.id === 'f-date') s.querySelector('#f-datetext').textContent = dateText(ev.target.value); };
     s.onclick = ev => {
+      if (ev.target.id === 'f-date') { try { ev.target.showPicker(); } catch (e) { /* the browser opens it itself */ } return; }
       const b = ev.target.closest('button');
       if (!b) return;
-      if (b.dataset.set) {
+      const { set, v, open } = b.dataset;
+      if (set) {
         capture(s);
-        st[b.dataset.set] = b.dataset.v;
-        if (b.dataset.set === 'personId') st.newPerson = false;
-        if (b.dataset.set === 'accountId' || b.dataset.set === 'dir') fixAction();
+        if (set === 'mode' && v !== st.mode) st.action = null;
+        st[set] = v; st.open = null;
+        if (set === 'personId') st.newPerson = false;
+        if (set === 'action' && !fitsAccount(actionById(v), accById(st.accountId))) st.accountId = openAccounts().find(a => fitsAccount(actionById(v), a)).id;
         draw(s);
-      } else if ('newperson' in b.dataset) { capture(s); st.newPerson = true; draw(s); s.querySelector('#f-newperson')?.focus(); }
+        s.querySelector(`[data-set="${set}"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true });
+      } else if (open) { capture(s); st.open = st.open === open ? null : open; draw(s); s.querySelector(`[data-open="${open}"]`).focus({ preventScroll: true }); s.querySelector('.form-choices')?.scrollIntoView({ block: 'nearest' }); }
+      else if ('allcats' in b.dataset) { capture(s); st.allCats = true; draw(s); }
+      else if ('newperson' in b.dataset) { capture(s); st.newPerson = true; draw(s); s.querySelector('#f-newperson')?.focus(); }
       else if ('del' in b.dataset) {
-        if (confirm(`Delete this entry? ${CAN_RESTORE}`)) { moveToTrash('entry', existing); undoSettled(existing); persist(); closeSheet(); render(); toast('Moved to Recently deleted'); }
-      } else if ('close' in b.dataset) closeSheet();
+        if (confirm(`Delete this entry? ${CAN_RESTORE}`)) {
+          moveToTrash('entry', existing); undoSettled(existing); persist(); closeSheet(); render();
+          toast('Moved to Recently deleted', () => { const t = db.trash.find(x => x.kind === 'entry' && x.item.id === existing.id); if (t && restoreFromTrash(t)) { persist(); return 'Entry restored'; } });
+        }
+      } else if ('close' in b.dataset) askCloseSheet();
     };
     s.onsubmit = ev => {
       ev.preventDefault();
       capture(s);
-      const act = actionById(st.action);
+      const act = st.action && actionById(st.action);
       const amount = parseAmount(st.amount);
       if (!amount) { toast(String(st.amount).trim() ? 'Enter a valid amount: digits only, up to Rs 1 trillion' : 'Enter an amount'); s.querySelector('#f-amount').focus(); return; }
+      if (!act) { toast(ENTRY_MODES[st.mode].missing); return; }
       if (st.date && !isValidDate(st.date)) { toast('Check the date'); return; }
       const rec = {
         id: existing?.id || uid(), type: act.type, action: act.id, amount, date: st.date || today(),
@@ -1420,28 +1512,37 @@ function entryForm(existing, preset = {}) {
       if (existing?.recurringId) { rec.recurringId = existing.recurringId; rec.recurringDue = existing.recurringDue; }
       if (act.source) rec.source = act.source;
       if (act.method) rec.method = act.method;
-      if (act.needs === 'category') rec.categoryId = st.categoryId;
+      if (act.needs === 'category') {
+        if (!st.categoryId) { toast('Choose what it was for'); s.querySelector('#f-cats').scrollIntoView({ block: 'center' }); return; }
+        rec.categoryId = st.categoryId;
+      }
       if (act.needs === 'cashAccount' || act.needs === 'toAccount') {
         if (!st.toAccountId || st.toAccountId === st.accountId) { toast('Choose the account the money goes to'); return; }
         rec.toAccountId = st.toAccountId;
       }
+      if (act.needs === 'committee') { if (!st.committeeId) { toast(db.committees.length ? 'Choose the committee' : 'Create the committee first'); return; } rec.committeeId = st.committeeId; }
+      if (act.needs === 'investment') { if (!st.investmentId) { toast(db.investments.length ? 'Choose the investment' : 'Create the investment first'); return; } rec.investmentId = st.investmentId; }
+      let newPerson = null;
       if (act.needs === 'person') {
-        if (st.newPerson || !db.people.length) {
+        if (act.id === 'lend' && (st.newPerson || !db.people.length)) {
           const name = (st.newPersonName || '').trim();
           if (!name) { toast("Enter the person's name"); return; }
           let p = db.people.find(x => x.name.toLowerCase() === name.toLowerCase());
-          if (!p) { p = { id: uid(), name }; db.people.push(p); }
+          if (!p) { p = newPerson = { id: uid(), name }; db.people.push(p); }
           rec.personId = p.id;
         } else rec.personId = st.personId;
         if (!rec.personId) { toast('Choose a person'); return; }
       }
-      if (act.needs === 'committee') { if (!st.committeeId) { toast('Create the committee first'); return; } rec.committeeId = st.committeeId; }
-      if (act.needs === 'investment') { if (!st.investmentId) { toast('Create the investment first'); return; } rec.investmentId = st.investmentId; }
       if (existing) db.entries = db.entries.map(x => (x.id === existing.id ? rec : x));
       else db.entries.push(rec);
       db.settings.lastAccount = st.accountId;
       persist(); closeSheet(); render();
-      toast(existing ? 'Saved' : `${act.label}: ${money(amount)}`);
+      if (existing) { toast('Saved'); return; }
+      toast(`${act.label}: ${money(amount)}`, () => {
+        db.entries = db.entries.filter(x => x.id !== rec.id);
+        if (newPerson && !db.entries.some(x => x.personId === newPerson.id)) db.people = db.people.filter(x => x.id !== newPerson.id);
+        persist(); return 'Entry removed';
+      });
     };
   });
 }
@@ -1475,7 +1576,7 @@ function setupForm(firstRun) {
           <div class="row" style="align-items:flex-end">
             <div class="field grow"><label>${r.kind === 'cash' ? '💵 Cash' : '🏦 Bank account ' + (rows.slice(0, i + 1).filter(x => x.kind === 'bank').length)}</label>
               <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'CASH' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
-            <div class="field" style="width:38%"><label>Balance today</label><input data-i="${i}" data-k="opening" inputmode="decimal" placeholder="Rs 0" value="${esc(r.opening)}"></div>
+            <div class="field" style="width:38%"><label>Balance today</label><input data-i="${i}" data-k="opening" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(r.opening)))}"></div>
             ${r.kind === 'bank' && !r.id && rows.filter(x => x.kind === 'bank').length > 1 ? `<button type="button" class="btn small danger" data-rm="${i}" style="margin-bottom:12px" aria-label="Remove">✕</button>` : ''}
           </div>`).join('')}
         <button type="button" class="btn secondary" data-addbank style="margin-bottom:12px">+ Add another bank account</button>
@@ -1535,7 +1636,7 @@ function accountForm(existing) {
         <div class="field" style="width:80px"><label for="a-emoji">Icon</label><input id="a-emoji" maxlength="4" value="${esc(existing?.emoji || '🏦')}" style="text-align:center"></div>
         <div class="field grow"><label for="a-name">Name</label><input id="a-name" required maxlength="30" value="${esc(existing?.name)}" placeholder="e.g. Allied Bank"></div>
       </div>
-      <div class="field"><label for="a-open">Starting balance</label><input id="a-open" inputmode="decimal" placeholder="Rs 0" value="${esc(existing?.opening || '')}"></div>
+      <div class="field"><label for="a-open">Starting balance</label><input id="a-open" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(existing?.opening || '')))}"></div>
       <div class="field"><label for="a-num">Last 4 digits of account (optional)</label><input id="a-num" inputmode="numeric" maxlength="4" value="${esc(existing?.number || '')}" placeholder="Helps match bank SMS later"></div>
       ${existing ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="a-closed" ${existing.closed ? 'checked' : ''}> Account is closed (hide it when adding entries)</label>` : ''}
       <button class="btn" type="submit">Save</button>
@@ -1675,7 +1776,7 @@ function historyList(entries, accId) {
   return entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, accId)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>';
 }
 
-function personDetail(id) {
+function personDetail(id, scroll = 0) {
   const p = db.people.find(x => x.id === id); if (!p) return;
   const s = personSummary(p);
   openSheet(`
@@ -1690,8 +1791,11 @@ function personDetail(id) {
     <h3 style="margin-top:16px">History</h3>
     ${historyList(s.entries)}
     <div class="btn-row">${!s.entries.length ? '<button class="btn danger" data-delperson>Delete</button>' : ''}<button class="btn secondary" data-close>Close</button></div>`, el => {
+    el.scrollTop = scroll;
+    openedDetail = () => personDetail(id, el.scrollTop);
     el.onclick = ev => {
       const b = ev.target.closest('button,[data-edit]'); if (!b) return;
+      if (b.dataset.edit || b.dataset.act) { const top = el.scrollTop; sheetParent = () => personDetail(id, top); }
       if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
       else if (b.dataset.act) entryForm(null, { action: b.dataset.act, personId: id });
       else if ('close' in b.dataset) closeSheet();
@@ -1713,7 +1817,7 @@ function committeeForm(existing) {
     <form autocomplete="off">
       <div class="field"><label for="m-name">Name</label><input id="m-name" required maxlength="40" value="${esc(c.name)}" placeholder="e.g. Office committee"></div>
       <div class="row">
-        <div class="field grow"><label for="m-inst">Monthly installment</label><input id="m-inst" inputmode="decimal" placeholder="Rs 0" value="${esc(c.installment)}"></div>
+        <div class="field grow"><label for="m-inst">Monthly installment</label><input id="m-inst" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(c.installment)))}"></div>
         <div class="field" style="width:34%"><label for="m-months">Months</label><input id="m-months" inputmode="numeric" value="${esc(c.months)}"></div>
       </div>
       <div class="row">
@@ -1752,7 +1856,7 @@ function committeeForm(existing) {
   });
 }
 
-function committeeDetail(id) {
+function committeeDetail(id, scroll = 0) {
   const c = db.committees.find(x => x.id === id); if (!c) return;
   const s = committeeSummary(c);
   openSheet(`
@@ -1768,8 +1872,11 @@ function committeeDetail(id) {
     <h3 style="margin-top:16px">History</h3>
     ${historyList(s.entries)}
     <button class="btn secondary" data-close style="margin-top:10px">Close</button>`, el => {
+    el.scrollTop = scroll;
+    openedDetail = () => committeeDetail(id, el.scrollTop);
     el.onclick = ev => {
       const b = ev.target.closest('button,[data-edit]'); if (!b) return;
+      if (b.dataset.edit || b.dataset.act || 'editcom' in b.dataset) { const top = el.scrollTop; sheetParent = () => committeeDetail(id, top); }
       if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
       else if (b.dataset.act) entryForm(null, { action: b.dataset.act, committeeId: id, amount: b.dataset.act === 'cpay' ? String(c.installment) : String(s.total) });
       else if ('editcom' in b.dataset) committeeForm(c);
@@ -1812,7 +1919,7 @@ function investmentForm(existing) {
   });
 }
 
-function investmentDetail(id) {
+function investmentDetail(id, scroll = 0) {
   const inv = db.investments.find(i => i.id === id); if (!inv) return;
   const s = investmentSummary(inv);
   const valRows = s.vals.map(v => `<li><div class="small muted" style="width:56px">${esc(shortDate(v.date))}</div><div class="grow">Value updated</div><span class="amt">${money(v.value)}</span>
@@ -1827,7 +1934,7 @@ function investmentDetail(id) {
     </div>
     <form id="val-form" style="margin-top:14px">
       <div class="row" style="align-items:flex-end">
-        <div class="field grow" style="margin:0"><label for="v-amt">Current value</label><input id="v-amt" inputmode="decimal" placeholder="Rs 0"></div>
+        <div class="field grow" style="margin:0"><label for="v-amt">Current value</label><input id="v-amt" data-money inputmode="decimal" placeholder="Rs 0"></div>
         <div class="field" style="margin:0;width:42%"><label for="v-date">As of</label><input type="date" id="v-date" value="${today()}"></div>
       </div>
       <button class="btn" type="submit" style="margin-top:10px">Update value</button>
@@ -1837,8 +1944,11 @@ function investmentDetail(id) {
     ${historyList(s.entries)}
     ${valRows ? `<ul class="list">${valRows}</ul>` : ''}
     <button class="btn secondary" data-close style="margin-top:10px">Close</button>`, el => {
+    el.scrollTop = scroll;
+    openedDetail = () => investmentDetail(id, el.scrollTop);
     el.onclick = ev => {
       const b = ev.target.closest('button,[data-edit]'); if (!b) return;
+      if (b.dataset.edit || b.dataset.act || 'editinv' in b.dataset) { const top = el.scrollTop; sheetParent = () => investmentDetail(id, top); }
       if (b.dataset.edit) entryForm(db.entries.find(e => e.id === b.dataset.edit));
       else if (b.dataset.act) entryForm(null, { action: b.dataset.act, investmentId: id });
       else if ('editinv' in b.dataset) investmentForm(inv);
@@ -2078,8 +2188,9 @@ $('#close-app').addEventListener('click', () => {
   window.close(); // works only for windows the browser lets a page close
   setTimeout(() => toast('To close, swipe the app away from your recent apps'), 300);
 });
-$('#sheet-backdrop').addEventListener('click', closeSheet);
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+$('#sheet-backdrop').addEventListener('click', () => askCloseSheet());
+$('#sheet').addEventListener('input', ev => { sheetTyped = true; if ('money' in ev.target.dataset) commaInput(ev.target); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) askCloseSheet(); });
 
 const VIEW_ACTIONS = {
   edit: v => entryForm(db.entries.find(e => e.id === v)),
@@ -2209,7 +2320,7 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 const appPlugin = nativePlugin('App');
 if (appPlugin) {
   appPlugin.addListener('backButton', () => {
-    if (!$('#sheet').hidden) closeSheet();
+    if (!$('#sheet').hidden) askCloseSheet();
     else if (ui.settingsPage) showTab('settings');
     else if (ui.tab !== 'home') showTab('home');
     else appPlugin.exitApp();

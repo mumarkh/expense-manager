@@ -5,7 +5,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { openApp, openNewEntry, baseData, entry, importFile, teardown, openSettings } = require('./helpers');
+const { openApp, openNewEntry, pickAction, baseData, entry, importFile, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 const ROOT = path.resolve(__dirname, '..');
@@ -131,13 +131,13 @@ async function typeEverywhere(page, p, errors) {
     // Entry note
     await openNewEntry(page);
     await page.fill('#f-amount', '100');
-    await page.click('#sheet button[data-set="action"][data-v="pos"]');
+    await pickAction(page, 'pos');
     await page.fill('#f-note', p);
     await submit(page);
     // Lend to a new person named with the payload
     await openNewEntry(page);
     await page.fill('#f-amount', '100');
-    await page.click('#sheet button[data-set="action"][data-v="lend"]');
+    await pickAction(page, 'lend');
     await page.fill('#f-newperson', p.slice(0, 40));
     await submit(page);
     // Account (name + icon), category (name + icon)
