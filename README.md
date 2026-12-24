@@ -27,6 +27,7 @@ The `android/` folder is a [Capacitor](https://capacitorjs.com) project that bun
 - **Download:** the latest APK is always at https://github.com/mumarkh/expense-manager/releases/download/android-latest/expense-manager.apk. Open it on the phone and allow installing from that app when Android asks. Installing a newer APK updates the app and keeps your data.
 - **Build:** the *Android APK* workflow builds it on every push to `main` and publishes it to the `android-latest` release. Pull requests get the APK as a run artifact.
 - **Signing:** the repository secret `ANDROID_SIGNING` holds `<password>:<base64 keystore>`. Every release must use the same key, or Android refuses to update the installed app. Keep a copy of the keystore somewhere safe.
+- **Virus scan:** before publishing, the workflow has VirusTotal check the APK (`scripts/scan-apk.mjs`). If any antivirus program flags it, nothing is published. It needs the repository secret `VT_API_KEY`, a free key from virustotal.com; without it the release goes out unscanned, with a warning.
 - **Local build:** Node 24, JDK 21 and the Android SDK, then `npm install && npm run android:sync && cd android && ./gradlew assembleRelease`.
 - Data does not move between the browser version and the app by itself: use *Save backup* in one and *Restore backup* in the other. In the app, *Save backup* asks Android where to put the file (`BackupFilePlugin.java`) and *Share backup* opens the share sheet.
 - Android-only behaviour lives behind the `NATIVE` flag: the back button, and no service worker.

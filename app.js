@@ -17,6 +17,7 @@
        invest / divest   money into / out of an investment                   -/+account
    - people, committees, investments, valuations, categories
    - trash:       single items deleted in the last 30 days, see "Recently deleted"
+   - laterEntries, and unknown parts: see "must not take saved data with it" below
    - recurring:   bills, salary and so on that repeat (see recurring.js)
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
@@ -334,6 +335,30 @@ const intIn = (v, lo, hi, def) => { const n = numIn(v, lo, hi, NaN); return Numb
 const list = v => (Array.isArray(v) ? v.filter(isObj) : []);
 const stamp = v => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v.slice(0, 40) : '');
 
+/* A feature that is taken out again must not take saved data with it. Entries of a type this version
+   does not know wait in `laterEntries`, uncounted, and the parts below are kept as they are,
+   so all of it is there again when a version that knows them is installed. */
+const LATER_PARTS = ['budgets', 'zakat'];
+const LATER_SETTINGS = ['compareRate', 'lock'];
+const LATER_MOST = 5000; // values in one part
+
+/** A copy with only plain values, short texts and ordinary names. */
+function plainCopy(v, room = { left: LATER_MOST }, depth = 0) {
+  if (room.left-- <= 0 || depth > 4) return undefined;
+  if (typeof v === 'string') return v.slice(0, 200);
+  if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) return v;
+  if (Array.isArray(v)) return v.map(x => plainCopy(x, room, depth + 1)).filter(x => x !== undefined);
+  if (!isObj(v)) return undefined;
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (!/^[a-z]\w{0,40}$/i.test(k) || k === 'constructor' || k === 'prototype') continue;
+    const x = plainCopy(v[k], room, depth + 1);
+    if (x !== undefined) out[k] = x;
+  }
+  return out;
+}
+const isLaterEntry = e => typeof e.type === 'string' && /^[a-z_]{1,32}$/.test(e.type) && !ENTRY_TYPES.includes(e.type) && isValidDate(e.date) && numIn(e.amount, 0.01, MAX_AMOUNT, null) !== null;
+
 function sanitize(d, out) {
   const accounts = list(d.accounts).map(a => {
     const kind = a.kind === 'cash' ? 'cash' : 'bank';
@@ -344,6 +369,7 @@ function sanitize(d, out) {
     const number = txt(a.number, 20).replace(/\D/g, '').slice(-4);
     if (number) acc.number = number;
     if (a.closed === true) acc.closed = true;
+    if (isObj(a.card)) acc.card = plainCopy(a.card);
     return acc;
   });
   if (accounts.length) out.accounts = accounts;
@@ -352,7 +378,10 @@ function sanitize(d, out) {
     emoji: txt(c.emoji, 8) || '🏷️', color: HEX_COLOR.test(c.color) ? c.color : '#7a7f8a' }));
   if (categories.length) out.categories = categories;
 
-  out.entries = list(d.entries).filter(e => ENTRY_TYPES.includes(e.type) && isValidDate(e.date)).map(e => {
+  const entries = [...list(d.entries), ...list(d.laterEntries)];
+  const later = entries.filter(isLaterEntry).slice(0, 20000).map(e => plainCopy(e));
+  if (later.length) out.laterEntries = later;
+  out.entries = entries.filter(e => ENTRY_TYPES.includes(e.type) && isValidDate(e.date)).map(e => {
     const amount = round2(numIn(e.amount, 0, MAX_AMOUNT, 0));
     const r = { id: idOf(e.id), type: e.type, action: txt(e.action, 32), amount, date: e.date, note: txt(e.note, 200),
       createdAt: stamp(e.createdAt), origin: txt(e.origin, 20) || 'manual' };
@@ -389,6 +418,8 @@ function sanitize(d, out) {
   }).filter(t => t.item && stillKept(t));
   out.recurring = cleanRecurring(d.recurring);
 
+  for (const k of LATER_PARTS) if (isObj(d[k])) out[k] = plainCopy(d[k]);
+
   const st = isObj(d.settings) ? d.settings : {};
   out.settings = {
     openingDate: isValidDate(st.openingDate) ? st.openingDate : out.settings.openingDate,
@@ -396,6 +427,7 @@ function sanitize(d, out) {
     lastAccount: typeof st.lastAccount === 'string' ? st.lastAccount.slice(0, 64) : null,
   };
   if (st.welcomeSeen === true) out.settings.welcomeSeen = true;
+  for (const k of LATER_SETTINGS) if (st[k] != null) out.settings[k] = plainCopy(st[k]);
   const theme = cleanTheme(st.theme);
   if (theme) out.settings.theme = theme;
   out.updatedAt = stamp(d.updatedAt) || out.updatedAt;
@@ -1930,7 +1962,7 @@ const SafetyCopies = {
   add(data, reason) { return this.set([...this.all(), { deletedAt: new Date().toISOString(), reason, data }]); },
 };
 
-const hasData = d => [d.entries, d.people, d.committees, d.investments, d.recurring, d.trash].some(x => x.length) || d.accounts.length > 1 || d.accounts.some(a => a.opening);
+const hasData = d => [d.entries, d.laterEntries || [], d.people, d.committees, d.investments, d.recurring, d.trash].some(x => x.length) || d.accounts.length > 1 || d.accounts.some(a => a.opening);
 
 /** Forgets what has been kept for longer than 30 days. */
 function dropExpired() {
@@ -2124,11 +2156,12 @@ const VIEW_ACTIONS = {
   trash: () => trashSheet(),
   wipe: () => wipeSheet(),
 };
+const VIEW_TARGETS = Object.keys(VIEW_ACTIONS).map(k => `[data-${k}]`).join();
 $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-page],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-reportpdf],[data-export],[data-share],[data-backuplater],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
+  const el = ev.target.closest(VIEW_TARGETS);
   if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
