@@ -107,12 +107,13 @@ function statementPdf(l) {
     y += height;
   }
 
-  /** A section shown as blocks: name, amount and share, four to a row. */
+  /** A section shown as blocks, four to a row: the name with the amount below it, and the share large at the side. */
   function drawBlocks(x) {
-    const gap = 4, w = (W - 2 * M - 3 * gap) / 4;
+    const gap = 4, w = (W - 2 * M - 3 * gap) / 4, big = 18;
+    const room = b => w - 3 * PAD - width(b.sub, big, true); // left of the share
     const rows = blockRows(x.blocks).map(blocks => {
-      const names = blocks.map(b => (b ? wrap(b.label, 8.5, false, w - 2 * PAD) : []));
-      return { blocks, names, height: Math.max(...names.map(t => t.length)) * 10 + 32 };
+      const names = blocks.map(b => (b ? wrap(b.label, 8.5, false, room(b)) : []));
+      return { blocks, names, height: Math.max(...names.map(t => t.length)) * 10 + 24 };
     });
     if (y + 19 + rows[0].height > BOTTOM) newPage();
     sectionHead(x, [], false);
@@ -124,8 +125,9 @@ function statementPdf(l) {
         fill(left, y, w, height, back);
         names[i].forEach((t, k) => text(t, left + PAD, y + 12 + k * 10, { size: 8.5, col: small, back }));
         const base = y + 12 + names[i].length * 10;
-        text(b.value, left + PAD, base + 3, { size: 11.5, bold: true, col: b.dark ? '#ffffff' : color() });
-        text(b.sub, left + PAD, base + 14, { size: 8.5, col: small });
+        const strong = b.dark ? '#ffffff' : color();
+        text(b.value, left + PAD, base + 3, { size: Math.min(11.5, Math.floor(room(b) / width(b.value, 1, true) * 10) / 10), bold: true, col: strong });
+        text(b.sub, left + w - PAD, y + height / 2 + big * .36, { size: big, bold: true, col: strong, right: true });
       });
       y += height + gap;
     }

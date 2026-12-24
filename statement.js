@@ -62,7 +62,7 @@ function statementLayout(s, { email = '', soFar = false } = {}) {
 
   const f = s.flows;
   if (f.spent) sections.push({ title: 'Where your money went', note: `Total spent ${amt(f.spent)}`,
-    blocks: s.categories.map(c => ({ label: c.cat.name, value: amt(c.amount), sub: c.amount / f.spent < .005 ? 'under 1%' : `${Math.round(c.amount / f.spent * 100)}%` })) });
+    blocks: s.categories.map(c => ({ label: c.cat.name, value: amt(c.amount), sub: c.amount / f.spent < .005 ? '<1%' : `${Math.round(c.amount / f.spent * 100)}%` })) });
 
   const part = (label, n) => (n ? [row({ text: label, indent: true }, signed(n))] : []);
   sections.push({ title: 'Saved and spent', cols: [left('', .75), right('', .25)], rows: [row('Income', signed(f.income)), row('Less: spending', signed(-f.spent)),
@@ -112,8 +112,8 @@ function statementHtml(l) {
     return `<td style="${css}">${col.label === 'Date' ? esc(c.text).replace(' ', '&nbsp;') : esc(c.text)}${c.sub ? `<div style="font-size:12px;color:${C.muted}">${esc(c.sub)}</div>` : ''}</td>`;
   };
   const th = c => `<th style="padding:7px 8px;text-align:${c.right ? 'right' : 'left'};font-size:12px;color:${C.muted};border-bottom:2px solid ${C.brand}">${esc(c.label)}</th>`;
-  const block = b => (b ? `<td width="25%" style="padding:7px 6px;vertical-align:top;background:${b.dark ? C.brand : C.soft};color:${b.dark ? '#ffffff' : C.ink};border:2px solid #ffffff"><div style="font-size:12px;color:${b.dark ? C.onDark : C.muted}">${esc(b.label)}</div>
-    <div style="font-size:15px;font-weight:bold;margin-top:2px;white-space:nowrap">${b.value}</div><div style="font-size:12px;color:${b.dark ? C.onDark : C.muted};margin-top:1px">${b.sub}</div></td>` : '<td width="25%"></td>');
+  const block = b => (b ? `<td width="25%" style="padding:7px 6px;vertical-align:top;background:${b.dark ? C.brand : C.soft};color:${b.dark ? '#ffffff' : C.ink};border:2px solid #ffffff"><div style="display:inline-block;vertical-align:middle;margin-right:8px"><div style="font-size:12px;color:${b.dark ? C.onDark : C.muted}">${esc(b.label)}</div>
+    <div style="font-size:15px;font-weight:bold;margin-top:2px;white-space:nowrap">${b.value}</div></div><div style="display:inline-block;vertical-align:middle;font-size:22px;font-weight:bold">${esc(b.sub)}</div></td>` : '<td width="25%"></td>');
   const blocks = list => table(blockRows(list).map(r => `<tr>${r.map(block).join('')}</tr>`).join(''), `table-layout:fixed;color:${C.ink}`);
   const section = x => table(`<tr><td style="font-size:16px;font-weight:bold;color:${C.brand};padding:0 8px 6px">${esc(x.title)}</td>
     <td style="font-size:12px;color:${C.muted};text-align:right;padding:0 8px 6px">${esc(x.note)}</td></tr>`, 'margin-top:28px')
