@@ -66,7 +66,7 @@ function budgetCard() {
             <div class="grow"><div class="row between"><span class="title">${esc(l.cat.name)}</span><span class="amt ${l.state === 'over' ? 'bad' : ''}">${money(Math.abs(l.left))} ${l.state === 'over' ? 'over' : 'left'}</span></div>
             <div class="bar budget-bar ${l.state}"><div style="width:${Math.min(100, l.used * 100)}%"></div></div>
             <div class="small muted">${money(l.spent)} of ${money(l.limit)}</div></div></li>`).join('')}</ul>` : ''}
-        <button class="btn secondary" data-budgets>Change budgets</button>
+        <button class="btn secondary" data-page="budgets">Change budgets</button>
       </div>`;
 }
 
@@ -89,14 +89,11 @@ function usualSpending(categoryId) {
   return months.length ? sum(months, ym => spentOn(categoryId, monthRange(ym))) / months.length : null;
 }
 
+/** The Budgets page of Settings. */
 function budgetForm() {
-  const now = today().slice(0, 7), last = addMonths(now, -1);
-  const incomeOf = ym => byType(db.entries.filter(e => inRange(e, monthRange(ym))), 'income');
-  const base = incomeOf(now) ? now : last, income = incomeOf(base);
   const limits = new Map(liveLimits().map(l => [l.categoryId, l.amount]));
   const cats = db.categories.map(c => ({ c, usual: usualSpending(c.id) })).sort((a, b) => (b.usual || 0) - (a.usual || 0));
-  openSheet(`<form autocomplete="off" novalidate>
-      ${sheetHead('Monthly budgets')}
+  return `<form class="card" autocomplete="off" novalidate>
       <div class="field"><label for="b-target">Save each month</label><input id="b-target" data-money inputmode="decimal" placeholder="No target" value="${db.budgets.target ? numFmt.format(db.budgets.target) : ''}">
         <p class="hint" id="b-share" style="margin:4px 0 0"></p></div>
       <div class="theme-label">Most to spend in a month</div>
@@ -104,23 +101,26 @@ function budgetForm() {
         <div class="grow"><label for="b-${esc(c.id)}" class="title">${esc(c.emoji)} ${esc(c.name)}</label><div class="small muted">${usual === null ? 'No full month yet' : `Usually ${money(usual)}`}</div></div>
         <input id="b-${esc(c.id)}" data-limit="${esc(c.id)}" data-money inputmode="decimal" placeholder="No limit" value="${limits.has(c.id) ? numFmt.format(limits.get(c.id)) : ''}"></div>`).join('')}
       <p class="small muted">"Usually" is your average over the last 3 full months. The same budgets repeat every month until you change them.</p>
-      <div class="sheet-foot"><button class="btn" type="submit">Save budgets</button></div>
-    </form>`, s => {
-    const target = s.querySelector('#b-target');
-    const share = () => {
-      const n = parseAmount(target.value);
-      s.querySelector('#b-share').textContent = !n ? '' : income ? `About ${Math.round((n / income) * 100)}% of your ${monthLabel(base)} income.` : '';
-    };
-    share(); s.oninput = share;
-    s.onclick = ev => { if (ev.target.closest('[data-close]')) askCloseSheet(); };
-    s.onsubmit = ev => {
-      ev.preventDefault();
-      const read = inp => (/^[\s0.,]*$/.test(inp.value) ? 0 : parseAmount(inp.value)); // empty or 0 means none
-      const inputs = [target, ...s.querySelectorAll('[data-limit]')], bad = inputs.find(i => read(i) === null);
-      if (bad) { toast('Enter a valid amount: digits only'); bad.focus(); return; }
-      const hidden = db.budgets.limits.filter(l => !db.categories.some(c => c.id === l.categoryId));
-      db.budgets = { target: read(target), limits: [...inputs.slice(1).filter(i => read(i)).map(i => ({ categoryId: i.dataset.limit, amount: read(i) })), ...hidden] };
-      persist(); closeSheet(); render(); toast('Budgets saved');
-    };
-  });
+      <div class="page-foot"><button class="btn" type="submit">Save budgets</button></div>
+    </form>`;
+}
+function mountBudgetForm(form) {
+  const now = today().slice(0, 7), last = addMonths(now, -1);
+  const incomeOf = ym => byType(db.entries.filter(e => inRange(e, monthRange(ym))), 'income');
+  const base = incomeOf(now) ? now : last, income = incomeOf(base);
+  const target = form.querySelector('#b-target');
+  const share = () => {
+    const n = parseAmount(target.value);
+    form.querySelector('#b-share').textContent = !n ? '' : income ? `About ${Math.round((n / income) * 100)}% of your ${monthLabel(base)} income.` : '';
+  };
+  share(); form.oninput = share;
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    const read = inp => (/^[\s0.,]*$/.test(inp.value) ? 0 : parseAmount(inp.value)); // empty or 0 means none
+    const inputs = [target, ...form.querySelectorAll('[data-limit]')], bad = inputs.find(i => read(i) === null);
+    if (bad) { toast('Enter a valid amount: digits only'); bad.focus(); return; }
+    const hidden = db.budgets.limits.filter(l => !db.categories.some(c => c.id === l.categoryId));
+    db.budgets = { target: read(target), limits: [...inputs.slice(1).filter(i => read(i)).map(i => ({ categoryId: i.dataset.limit, amount: read(i) })), ...hidden] };
+    persist(); pageTyped = false; leaveSettingsPage(); toast('Budgets saved');
+  };
 }

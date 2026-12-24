@@ -62,15 +62,14 @@ test('Reports year view lists the whole year with a month split', async () => {
   } finally { await context.close(); }
 });
 
-test('"How you paid" and "Paid from" rows open their entries', async () => {
+test('"How you paid" rows open their entries', async () => {
   const { page, context, errors } = await openApp(data());
   try {
     await page.click('.tabs button[data-tab="reports"]');
-    await page.click('[data-repopen="method"]');
-    await page.click('#view [data-spend="method:cash"]');
+    await page.click('[data-repopen="paid"]');
+    await page.click('#view [data-spend="acc:cash"]');
     assert.deepEqual(await sheetIds(page), ['g2']);
     await page.click('#sheet [data-close]');
-    await page.click('[data-repopen="acc"]');
     await page.click('#view [data-spend="acc:hbl"]');
     assert.deepEqual((await sheetIds(page)).sort(), ['g1', 'h1']);
     assert.deepEqual(errors, []);

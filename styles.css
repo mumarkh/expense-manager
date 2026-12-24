@@ -90,7 +90,7 @@ button { cursor: pointer; }
 .chev { display: grid; place-items: center; transition: transform .2s; }
 .bank-group.open .chev, .fold.open .chev { transform: rotate(180deg); }
 .list li.bank-sub { display: block; padding: 0 0 0 18px; border-left: 3px solid var(--brand-soft); margin-left: 16px; }
-.bank-sub .list li { padding: 8px 0; }
+.bank-sub .list li { padding: 8px 0; min-height: 48px; }
 
 main { padding: 12px; max-width: 640px; margin: 0 auto; }
 
@@ -316,13 +316,10 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .topbar.pat { background: var(--banner); }
 .pat::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: #fff; opacity: .17; -webkit-mask: var(--pat) 0 0 / var(--pat-size); mask: var(--pat) 0 0 / var(--pat-size); }
 .pat:not([data-pat])::before, .pat[data-pat="none"]::before { display: none; }
-.theme-dot, .theme-preview, .theme-tile .pat { position: relative; isolation: isolate; }
+.theme-dot, .theme-tile .pat { position: relative; isolation: isolate; }
 
 /* Theme picker */
 .theme-dot { width: 40px; height: 40px; border-radius: 12px; flex: none; }
-.theme-preview { color: #fff; border-radius: 16px; padding: 20px 16px; margin-bottom: 14px; }
-.theme-preview b { display: block; font-size: 1.15rem; }
-.theme-preview span { font-size: .85rem; }
 .theme-label { font-size: .85rem; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
 .theme-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 8px; margin-bottom: 16px; }
 .theme-tile { border: 0; background: none; padding: 0; font-size: .78rem; min-width: 0; }
@@ -367,7 +364,7 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .sheet-foot { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); z-index: 3; margin: 14px -16px calc(-16px - env(safe-area-inset-bottom)); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); }
 .sheet .btn { min-height: 48px; }
 .sheet .seg button { min-height: 46px; }
-.sheet .chip:not(.swatch) { min-height: 48px; padding: 0 16px; }
+.sheet .chip:not(.swatch), .card .chip:not(.swatch) { min-height: 48px; padding: 0 16px; }
 
 /* Entry form */
 .seg button[data-set="mode"] { font-size: .95rem; }
@@ -505,3 +502,15 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
 
 /* Zakat helper */
 .z-gold { width: 160px; min-height: 48px; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+
+/* Settings pages: all open and close with the same movement; a Save button stays in view above the tabs */
+.page-in { animation: page-in .18s ease-out; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .page-in { animation: none; } }
+.page-foot { position: sticky; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom)); z-index: 3; margin: 14px -14px -14px; padding: 12px 14px; background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
+.budget-row input, #b-target { scroll-margin: 100px 0 160px; }
+/* With the keyboard open there is little height left, so the tabs step aside while typing on a page. */
+@media (max-height: 480px) {
+  body:has(#view .page-foot):has(#view input:focus) .tabs { display: none; }
+  body:has(#view input:focus) .page-foot { bottom: 0; }
+}

@@ -117,9 +117,8 @@ test('remind me tomorrow and skip record nothing', async () => {
 test('set up, see and change a recurring entry from Settings', async () => {
   const { page, db, errors } = await open([]);
   assert.equal(await page.locator('.due-card').count(), 0, 'nothing on Home until something is set up');
-  await page.click('.tabs [data-tab=settings]');
-  await page.click('[data-recurring]');
-  await page.click('#sheet [data-add]');
+  await openSettings(page, 'recurring');
+  await page.click('#view [data-add]');
   await page.click('#sheet button[type=submit]');
   assert.equal((await db()).recurring.length, 0, 'needs a name and amount');
   await page.fill('#r-name', 'House rent');
@@ -133,19 +132,19 @@ test('set up, see and change a recurring entry from Settings', async () => {
   await page.click('#sheet button[type=submit]');
   let r = (await db()).recurring[0];
   assert.deepEqual([r.name, r.amount, r.action, r.day, r.remind, r.next, r.categoryId], ['House rent', 45000, 'sendpay', 6, 1, '2027-01-06', 'home']);
-  assert.match(await page.innerText('#sheet'), /Still to pay in January\s*Rs 45,000[\s\S]*0 of 1[\s\S]*Monthly on the 6th · tomorrow/);
+  assert.match(await page.innerText('#view'), /Still to pay in January\s*Rs 45,000[\s\S]*0 of 1[\s\S]*Monthly on the 6th · tomorrow/);
 
   // Confirm early from the list, then move the day: the paid month is not asked for again.
-  await page.click('#sheet [data-item]');
+  await page.click('#view [data-item]');
   await page.click('#sheet button[type=submit]');
-  assert.match(await page.innerText('#sheet'), /Rs 0[\s\S]*1 of 1[\s\S]*Monthly on the 6th · paid/);
-  await page.click('#sheet [data-item]');
+  assert.match(await page.innerText('#view'), /Rs 0[\s\S]*1 of 1[\s\S]*Monthly on the 6th · paid/);
+  await page.click('#view [data-item]');
   await page.click('#sheet [data-edititem]');
   await page.fill('#r-day', '20');
   await page.click('#sheet button[type=submit]');
   assert.equal((await db()).recurring[0].next, '2027-02-20');
 
-  await page.click('#sheet [data-item]');
+  await page.click('#view [data-item]');
   await page.click('#sheet [data-edititem]');
   await page.click('#sheet [data-del]');
   assert.equal((await db()).recurring.length, 0);
@@ -228,9 +227,9 @@ test('Android: reminders follow the plan, hide amounts, and stop once confirmed'
 test('Android: permission is asked when an item is saved, and can be turned on later', async () => {
   const { page } = await open([rent()], {}, { native: { granted: false } });
   assert.equal(await page.evaluate(() => window.__notes.asked), 0, 'not asked on opening');
-  await page.click('[data-recurring]');
-  await page.click('#sheet [data-notify]');
+  await page.click('[data-page=recurring]');
+  await page.click('#view [data-notify]');
   await page.waitForFunction(() => window.__notes.pending.length > 0);
   assert.equal(await page.evaluate(() => window.__notes.asked), 1);
-  assert.equal(await page.locator('#sheet [data-notify]').count(), 0);
+  assert.equal(await page.locator('#view [data-notify]').count(), 0);
 });

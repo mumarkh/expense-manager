@@ -45,15 +45,14 @@ test('saves a PDF with the figures of that month only', async () => {
   const pdf = fs.readFileSync(await download.path(), 'latin1');
   assert.match(pdf, /^%PDF-1\.4/);
   assert.match(pdf, /\/Title \(Monthly report, March 2026\)/);
-  for (const t of ['Monthly report', '1 to 31 Mar 2026', 'Where your money went', 'Compared with February', 'How you paid', 'Paid from', 'Bijli bill']) assert.ok(pdf.includes(`(${t}) Tj`), t);
+  for (const t of ['Monthly report', '1 to 31 Mar 2026', 'Where your money went', 'Compared with February', 'How you paid', 'Bijli bill']) assert.ok(pdf.includes(`(${t}) Tj`), t);
   assert.ok(!pdf.includes('(Account statement) Tj'));
 
   const l = await page.evaluate(() => reportLayout('2026-03'));
   const rows = title => l.sections.find(x => x.title === title).rows.map(r => r.cells.map(c => c.text ?? c));
   assert.deepEqual(l.summary.map(x => x.value), ['50,000', '8,000', '42,000', '142,000']);
   assert.deepEqual(rows('Compared with February').map(r => r.slice(1)), [['4,000', '6,000', '+2,000'], ['0', '2,000', '+2,000'], ['1,000', '0', '-1,000'], ['5,000', '8,000', '+3,000']]);
-  assert.deepEqual(rows('How you paid'), [['POS / card', '75%', '6,000'], ['Cash', '25%', '2,000']]);
-  assert.deepEqual(rows('Paid from').map(r => r[2]), ['6,000', '2,000']);
+  assert.deepEqual(rows('How you paid'), [['HBL', '75%', '6,000'], ['CASH', '25%', '2,000']]);
   await context.close();
   assert.deepEqual(errors, []);
 });

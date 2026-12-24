@@ -7,7 +7,8 @@ const { openApp, baseData, openSettings, teardown } = require('./helpers');
 after(teardown);
 
 const title = page => page.textContent('#title');
-const PAGES = { accounts: 'Accounts', categories: 'Expense categories', backup: 'Backup', statement: 'Monthly statement', app: 'Install on your phone' };
+const PAGES = { accounts: 'Accounts', categories: 'Expense categories', budgets: 'Budgets', recurring: 'Recurring entries', backup: 'Backup', statement: 'Monthly statement',
+  trash: 'Recently deleted', wipe: 'Delete all data', theme: 'App theme', app: 'Install on your phone' };
 
 test('the list fits a common phone without scrolling, and shows the state of each subject', async () => {
   const { page, context, errors } = await openApp(baseData());
@@ -20,6 +21,60 @@ test('the list fits a common phone without scrolling, and shows the state of eac
   await page.click('.tabs button[data-tab="home"]');
   assert.equal(await page.isVisible('#fab'), true);
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('every row opens the same way: a page with a back arrow, never a sheet', async () => {
+  const { page, context, errors } = await openApp(baseData());
+  await page.click('.tabs button[data-tab="settings"]');
+  const names = await page.$$eval('.set-row', rows => rows.map(r => r.dataset.page));
+  assert.deepEqual([...names].sort(), Object.keys(PAGES).sort());
+  for (const name of names) {
+    await openSettings(page, name);
+    assert.equal(await page.isVisible('#sheet'), false, name);
+    assert.equal(await page.isVisible('#back'), true, name);
+    assert.deepEqual([await title(page), await page.textContent('#subtitle')], [PAGES[name], 'Settings']);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a page opened from Home goes back to the same place on Home', async () => {
+  const { page, context, errors } = await openApp(baseData({ budgets: { target: 5000, limits: [] } }));
+  await page.setViewportSize({ width: 360, height: 400 });
+  for (const back of [() => page.click('#back'), () => page.goBack()]) {
+    await page.click('#budget-card [data-page="budgets"]');
+    assert.equal(await title(page), 'Budgets');
+    assert.equal(await page.getAttribute('#back', 'aria-label'), 'Back to Home');
+    const y = await page.evaluate(() => ui.pageScroll); // where Home was when the button was tapped
+    assert.ok(y > 0);
+    await back();
+    await page.waitForSelector('#budget-card');
+    await page.waitForFunction(at => Math.abs(scrollY - at) < 2, y);
+    await page.waitForFunction(() => !(history.state && history.state.page));
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('typed budgets survive a background refresh, and leaving asks first', async () => {
+  const { page, context, dialogs } = await openApp(baseData(), { autoAccept: false });
+  await openSettings(page, 'budgets');
+  await page.fill('#b-target', '20000');
+  await page.evaluate(() => render());
+  assert.equal(await page.inputValue('#b-target'), '20,000');
+  for (const leave of [() => page.click('#back'), () => page.click('.tabs button[data-tab="home"]'), () => page.goBack()]) {
+    const n = dialogs.length;
+    await leave();
+    await page.waitForTimeout(50);
+    assert.equal(dialogs.length, n + 1); assert.match(dialogs[n], /Leave without saving/);
+    assert.equal(await page.inputValue('#b-target'), '20,000');
+  }
+  await page.click('.page-foot [type=submit]');
+  assert.equal(await title(page), 'Settings');
+  assert.equal(await page.evaluate(() => db.budgets.target), 20000);
+  await openSettings(page, 'budgets'); await page.click('#back');
+  assert.equal(dialogs.length, 3, 'nothing typed, nothing asked');
   await context.close();
 });
 
