@@ -21,6 +21,7 @@
    - trash:       single items deleted in the last 30 days, see "Recently deleted"
    - laterEntries, and unknown parts: see "must not take saved data with it" below
    - budgets:     savings target and monthly limits per category (see budgets.js)
+   - zakat:       zakat date and choices (see zakat.js)
    - recurring:   bills, salary and so on that repeat (see recurring.js)
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
@@ -416,6 +417,7 @@ function sanitize(d, out) {
     if (METHODS.includes(e.method)) r.method = e.method;
     if (SOURCES.includes(e.source)) r.source = e.source;
     if (r.type === 'borrow' && isValidDate(e.payBy)) r.payBy = e.payBy;
+    if (r.type === 'expense' && isValidDate(e.zakatFor)) r.zakatFor = e.zakatFor;
     if (e.ref != null) r.ref = txt(e.ref, 100);
     if (e.recurringId != null && isValidDate(e.recurringDue)) { r.recurringId = txt(e.recurringId, 64); r.recurringDue = e.recurringDue; }
     return r;
@@ -448,6 +450,8 @@ function sanitize(d, out) {
 
   for (const k of LATER_PARTS) if (isObj(d[k])) out[k] = plainCopy(d[k]);
   out.budgets = cleanBudgets(d.budgets);
+  const zakat = cleanZakat(d.zakat);
+  if (zakat) out.zakat = zakat; else delete out.zakat;
 
   const st = isObj(d.settings) ? d.settings : {};
   out.settings = {
@@ -1122,7 +1126,8 @@ const VIEWS = {
       ${section('Lending', '<button class="link-btn" data-new="lend">+ Lend</button>', people.map(({ p, s }) =>
         row(`data-person="${esc(p.id)}"`, '🤝', esc(p.name), `Returned ${secretText(s.returned)} of ${secretText(s.lent)}`,
           `${secret(s.outstanding)}<div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div>`)), 'No one owes you money.')}
-      ${borrowSection(section, row)}`;
+      ${borrowSection(section, row)}
+      <div class="card section"><ul class="list">${zakatRow(row)}</ul></div>`;
   },
 
   settings: () => (ui.settingsPage ? SETTINGS_PAGES[ui.settingsPage].html() : settingsList()),
@@ -1587,6 +1592,7 @@ function entryForm(existing, preset = {}) {
       if (existing?.ref) rec.ref = existing.ref;
       if (existing?.recurringId) { rec.recurringId = existing.recurringId; rec.recurringDue = existing.recurringDue; }
       if (act.id === 'borrow' && isValidDate(st.payBy)) rec.payBy = st.payBy;
+      if (act.type === 'expense' && st.zakatFor) rec.zakatFor = st.zakatFor;
       if (act.source) rec.source = act.source;
       if (act.method) rec.method = act.method;
       if (act.needs === 'category') {
@@ -2293,6 +2299,8 @@ const VIEW_ACTIONS = {
   newcat: () => categoryForm(),
   theme: () => themeForm(),
   recurring: () => recurringList(),
+  zakat: () => openZakat(),
+  zakatnext: () => nextZakat(),
   card: v => cardDetail(v),
   paycard: v => payCardForm(v),
   lender: v => lenderDetail(v),
