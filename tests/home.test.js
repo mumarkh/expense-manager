@@ -54,7 +54,7 @@ test('long names stay on the screen of a small phone, and links and buttons are 
   assert.deepEqual(small, []);
   // The row opens the list; its button is the only thing that confirms the payment.
   await page.click('.due-card .entry-name');
-  assert.match(await page.innerText('#sheet'), /Recurring entries/);
+  assert.match(await page.innerText('#title'), /Recurring entries/);
   assert.equal(await page.evaluate(() => db.entries.length), 1);
   await context.close();
   assert.deepEqual(errors, []);

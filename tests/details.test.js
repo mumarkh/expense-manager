@@ -119,10 +119,10 @@ test('on every screen: nothing smaller than 12 pixels, everything tapped at leas
     if (tab === 'reports') for (const v of ['compared', 'savings']) { await page.click(`[data-repview="${v}"]`); await check(v, '#view'); }
   }
   await check('tabs', '.tabs');
-  for (const page_ of ['accounts', 'categories', 'backup', 'statement', 'app']) { await page.evaluate(p => openSettingsPage(p), page_); await check(page_, '#view'); }
+  for (const page_ of ['accounts', 'categories', 'budgets', 'recurring', 'backup', 'statement', 'trash', 'wipe', 'theme', 'app']) { await page.evaluate(p => openSettingsPage(p), page_); await check(page_, '#view'); }
   const sheets = { entry: 'entryForm(null)', edit: 'entryForm(db.entries[0])', person: "personDetail('p1')", committee: "committeeDetail('c1')", investment: "investmentDetail('i1')",
     account: 'accountForm(db.accounts[0])', category: 'categoryForm(db.categories[0])', 'committee form': 'committeeForm(db.committees[0])', 'investment form': 'investmentForm()',
-    'recurring list': 'recurringList()', recurring: 'recurringForm(db.recurring[0])', confirm: "recurringConfirm('r1')", spending: "spendDetail({ by: 'cat', key: 'home', kind: 'year', anchor: new Date() })", statement: 'statementForm()', setup: 'setupForm(false)' };
+    recurring: 'recurringForm(db.recurring[0])', confirm: "recurringConfirm('r1')", spending: "spendDetail({ by: 'cat', key: 'home', kind: 'year', anchor: new Date() })", statement: 'statementForm()', 'delete for good': 'emptyTrashSheet(2)', setup: 'setupForm(false)' };
   for (const [name, call] of Object.entries(sheets)) {
     await page.evaluate(call); await check(name, '#sheet');
   }
