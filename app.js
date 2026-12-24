@@ -1075,7 +1075,7 @@ const VIEWS = {
       const list = groups.get(date), open = isOpen(date), { in: got, out, card } = st.days.get(date);
       const moved = got || out || card ? 0 : sum(list.filter(e => e.type === 'transfer'));
       const totals = [out && `<span>Out ${money(out)}</span>`, card && `<span>Card ${money(card)}</span>`, got && `<span class="good">In ${money(got)}</span>`, moved && `<span>Moved ${money(moved)}</span>`].filter(Boolean).join(' ');
-      return `<section class="day ${open ? 'open' : ''}"><h2><button type="button" class="day-line" data-day="${esc(date)}" aria-expanded="${open}">
+      return `<section class="card day ${open ? 'open' : ''}"><h2><button type="button" class="day-line" data-day="${esc(date)}" aria-expanded="${open}">
           <span class="grow"><span class="day-date">${esc(prettyDate(date).replace(/ \d{4}$/, ''))}</span> <span class="day-count">${entriesText(list.length)}</span></span>
           <span class="day-total">${totals}</span><span class="chev muted">${ICON.chevron}</span></button></h2>
         ${open ? `<ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul>` : ''}</section>`;
@@ -1093,7 +1093,7 @@ const VIEWS = {
         </div>` : `<div class="empty">You started tracking on ${esc(prettyDate(st.startDate))}, so there is no balance for this month.</div>`}
       </div>
       ${items.length ? `${dates.length > 1 ? `<div class="days-head"><span class="muted">${dates.length} days with entries</span><button type="button" class="link-btn" data-alldays="${allOpen ? 'close' : 'open'}">${allOpen ? 'Close all' : 'Open all'}</button></div>` : ''}
-      <div class="card days">${dates.map(day).join('')}</div>` : '<div class="empty">No entries in this month.</div>'}`;
+      <div class="days">${dates.map(day).join('')}</div>` : '<div class="empty">No entries in this month.</div>'}`;
   },
 
   reports() {
