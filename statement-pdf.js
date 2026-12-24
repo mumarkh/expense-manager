@@ -74,7 +74,7 @@ function statementPdf(l) {
     out = [];
     pages.push(out);
     text('Expense Manager', M + PAD, 46, { col: color('muted') });
-    text('Account statement', M + PAD, 66, { size: 17, bold: true, col: color('brand') });
+    text(l.heading || 'Account statement', M + PAD, 66, { size: 17, bold: true, col: color('brand') });
     const lines = [...(l.email ? ['Sent to ' + l.email] : []), 'All amounts in PKR'];
     text(l.period, W - M - PAD, 66 - lines.length * 12, { bold: true, right: true });
     lines.forEach((t, i) => text(t.length > 70 ? t.slice(0, 67) + '...' : t, W - M - PAD, 66 - (lines.length - 1 - i) * 12, { size: 8.5, col: color('muted'), right: true }));

@@ -12,6 +12,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Recurring entries (rent, bills, salary, committee installments, investments): set up once, confirmed when due, with phone notifications in the Android app
 - Weekly / monthly / yearly reports by category, payment method and account
 - Investments with manually updated values, marked Growing / Stagnant / Losing
+- Monthly report as a PDF: *Reports → Month → Export as PDF*, to save or share (`report-pdf.js`)
 - Monthly account statement by email (optional, see below)
 - App themes: gradient colours (eight ready-made, or your own pair) with an optional pattern, in light and dark
 - JSON backup: save to the device, share a copy, restore after seeing what is in the file, and a reminder after 30 days without a backup (`backup.js`)
@@ -44,6 +45,7 @@ On the 1st of each month (between 8 and 9 am) an account statement for the month
 - **Money logic** (`tests/money.test.js`): balances, ATM withdrawals, own transfers, savings, lending and write-offs, committees, investments, net worth, week/month/year edges, and the v1 → v2 data migration.
 - **Boundary values** (`tests/boundaries.test.js`): zero, negative, decimal, huge and malformed amounts; empty and very long text; leap days and impossible dates; malformed or oversized backup files; 5,000 entries; full phone storage.
 - **Monthly statement** (`tests/statement.test.js`, `tests/statement-mail.test.js`): figures, connecting, syncing, and the Google script run against stand-ins for Google's services.
+- **Report PDF** (`tests/report-pdf.test.js`): figures, the comparison with the month before, saving and sharing.
 - **Deleting** (`tests/deleting.test.js`): typed confirmation, the 30-day limit, restoring items with what they belong to, and full copies when space runs out.
 - **Security** (`tests/security.test.js`): script injection (XSS) through every text field and through backup files, SQL-style payloads, prototype pollution, the content security policy, no third-party code, and the service worker's scope.
 
