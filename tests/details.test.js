@@ -57,10 +57,10 @@ test('a person page leads with what they owe, and the likely next step comes fir
 test('an investment page leads with its worth, and updates it from the button that stays in view', async () => {
   const { page, context, errors, sheet } = await open();
   await page.click('[data-inv]');
-  assert.match(await sheet(), /Worth now Rs 55,000 Put in Rs 50,000 · Gold Gain Rs 5,000 \(\+10%\) Growing/);
+  assert.match(await sheet(), /Worth now Rs 55,000 Put in Rs 50,000 · Gold Return per year – Too early to tell. .* Gain Rs 5,000 \(\+10%\) Too early/);
   await page.fill('#v-amt', '40000');
   await page.click('.sheet-foot [type=submit]');
-  assert.match(await sheet(), /Worth now Rs 40,000 .*Loss Rs 10,000 \([-−]20%\) Losing/);
+  assert.match(await sheet(), /Worth now Rs 40,000 .*Loss Rs 10,000 \([-−]20%\) Too early/);
   await context.close();
   assert.deepEqual(errors, []);
 });

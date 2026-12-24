@@ -91,7 +91,7 @@ test('committee: paid minus received, early payout goes negative, completion', a
 test('investments: growing, stagnant and losing thresholds and cash-outs', async () => {
   const mk = (value, extra = []) => baseData({
     investments: [{ id: 'i1', name: 'Fund', kind: 'Mutual fund' }],
-    entries: [entry('invest', 50000, '2026-03-01', { accountId: 'hbl', investmentId: 'i1' }), ...extra],
+    entries: [entry('invest', 50000, '2025-06-01', { accountId: 'hbl', investmentId: 'i1' }), ...extra],
     valuations: value == null ? [] : [{ id: 'v1', investmentId: 'i1', date: '2026-06-01', value, createdAt: '2026-06-01T00:00:00Z' }],
   });
   const get = () => { const s = investmentSummary(db.investments[0]); return { invested: s.invested, current: s.current, gain: s.gain, ret: s.ret, status: s.status, worth: investmentsValue(), bal: accountBalance('hbl') }; };
@@ -99,12 +99,12 @@ test('investments: growing, stagnant and losing thresholds and cash-outs', async
   assert.deepEqual({ ...none }, { invested: 50000, current: 50000, gain: 0, ret: 0, status: 'new', worth: 50000, bal: 50000 });
   assert.equal((await inApp(mk(55000), get)).status, 'growing');
   assert.equal((await inApp(mk(55000), get)).ret, 10);
-  assert.equal((await inApp(mk(50500), get)).status, 'stagnant', '+1% exactly is stagnant');
-  assert.equal((await inApp(mk(50501), get)).status, 'growing');
-  assert.equal((await inApp(mk(49500), get)).status, 'stagnant', '-1% exactly is stagnant');
+  assert.equal((await inApp(mk(50490), get)).status, 'stagnant', 'under +1% in a year is stagnant');
+  assert.equal((await inApp(mk(50510), get)).status, 'growing');
+  assert.equal((await inApp(mk(49510), get)).status, 'stagnant', 'under -1% in a year is stagnant');
   assert.equal((await inApp(mk(45000), get)).status, 'losing');
   const out = await inApp(mk(60000, [entry('divest', 20000, '2026-07-01', { accountId: 'hbl', investmentId: 'i1' })]), get);
-  assert.equal(out.invested, 30000); assert.equal(out.bal, 70000);
+  assert.equal(out.invested, 30000); assert.equal(out.current, 40000, 'money taken out after the last value lowers it'); assert.equal(out.bal, 70000);
 });
 
 test('net worth adds accounts, money lent, committees and investments', async () => {

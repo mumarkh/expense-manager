@@ -21,13 +21,8 @@ function monthStatement(ym) {
   const ownTransfers = byType(all.items, 'transfer');
 
   const investments = db.investments.map(i => {
-    const mine = db.entries.filter(e => e.investmentId === i.id && e.date < to);
-    const put = byType(mine, 'invest') - byType(mine, 'divest');
-    const last = db.valuations.filter(v => v.investmentId === i.id && v.date < to)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt)).pop();
-    const ret = last && put > 0 ? ((last.value - put) / put) * 100 : null;
-    const status = ret === null ? 'new' : ret > 1 ? 'growing' : ret < -1 ? 'losing' : 'stagnant';
-    return { name: i.name, put, value: last ? last.value : put, ret, status, used: mine.length > 0 };
+    const x = investmentState(i, to);
+    return { name: i.name, put: x.invested, value: x.current, ret: x.latest && x.invested > 0 ? x.ret : null, yearly: x.yearly, status: x.status, used: x.entries.length > 0 };
   }).filter(i => i.used);
 
   return { ym, r, all, accounts, ownTransfers, flows: flows(all.items), categories: byCategory(all.items), investments };
@@ -74,7 +69,7 @@ function statementLayout(s, { email = '', soFar = false } = {}) {
     row({ text: 'Kept in accounts', indent: true }, signed(f.kept))] });
 
   if (s.investments.length) sections.push({ title: 'Investments', note: 'At month end', cols: [left('Investment', .4), right('Put in', .18), right('Value', .18), right('Return', .24)],
-    rows: s.investments.map(i => row(i.name, amt(i.put), amt(i.value), { text: i.ret === null ? 'No value yet' : `${pct(i.ret)} ${STATUS_LABEL[i.status]}`,
+    rows: s.investments.map(i => row(i.name, amt(i.put), amt(i.value), { text: i.ret === null ? 'No value yet' : `${i.yearly === null ? pct(i.ret) : pct(i.yearly) + ' a year'}, ${STATUS_LABEL[i.status]}`,
       color: { growing: 'good', losing: 'bad' }[i.status] || 'muted' })) });
 
   const describe = e => {

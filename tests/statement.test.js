@@ -31,7 +31,7 @@ test('accounts add up to the totals, leaving out moves between own accounts', as
 test('investments use the value known at month end', async () => {
   const { page, context } = await openApp(baseData({
     investments: [{ id: 'i', name: 'Fund', kind: 'Mutual fund' }],
-    entries: [entry('invest', 1000, '2026-11-05', { accountId: 'hbl', investmentId: 'i' }), entry('invest', 1000, '2026-12-05', { accountId: 'hbl', investmentId: 'i' })],
+    entries: [entry('invest', 1000, '2026-06-05', { accountId: 'hbl', investmentId: 'i' }), entry('invest', 1000, '2026-12-05', { accountId: 'hbl', investmentId: 'i' })],
     valuations: [{ id: 'a', investmentId: 'i', date: '2026-11-30', value: 1100, createdAt: '2026-11-30T00:00:00Z' }, { id: 'b', investmentId: 'i', date: '2026-12-10', value: 500, createdAt: '2026-12-10T00:00:00Z' }],
   }));
   const [i] = await page.evaluate(() => monthStatement('2026-11').investments);
