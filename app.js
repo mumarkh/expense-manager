@@ -977,11 +977,13 @@ function moneyRows(accs) {
 }
 
 function savingsBreakdown(f) {
-  const row = (label, v, hint) => `<li><div class="grow"><div>${label}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div><span class="amt ${v < 0 ? 'bad' : ''}">${money(v)}</span></li>`;
+  const lent = f.lending + f.writeoff; // a loan written off is a loss, not money that came back
+  const row = (label, v, hint, cls = v < 0 ? 'bad' : '') => `<li><div class="grow"><div>${label}</div>${hint ? `<div class="small muted">${hint}</div>` : ''}</div><span class="amt ${cls}">${money(v)}</span></li>`;
   return `<ul class="list">
     ${f.kept >= 0 ? row('Kept in your accounts', f.kept) : row('Taken from your accounts', -f.kept, 'money you already had')}
     ${f.committees ? (f.committees > 0 ? row('Into committees', f.committees) : row('Committee payout received', f.committees, 'you pay this back in later installments')) : ''}
-    ${f.lending ? row('Lent out (net)', f.lending, f.lending < 0 ? 'more came back than went out' : '') : ''}
+    ${lent ? (lent > 0 ? row('Lent out', lent, 'less what came back') : row('Loans returned to you', lent, 'back in your accounts, so not new savings', '')) : ''}
+    ${f.writeoff ? row('Loans written off', -f.writeoff, 'will not come back') : ''}
     ${f.invested ? row('Into investments', f.invested) : ''}
     ${f.borrowed ? row(f.borrowed > 0 ? 'Less: borrowed' : 'Loans paid back', -f.borrowed, f.borrowed > 0 ? 'to be paid back later' : '') : ''}
   </ul>`;
