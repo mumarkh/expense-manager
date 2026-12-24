@@ -3,7 +3,7 @@
 // AppUpdater plugin (the real one is Java, see AppUpdaterPlugin.java) and check the screens.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, baseData, teardown } = require('./helpers');
+const { openApp, baseData, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 
@@ -73,9 +73,9 @@ test('no card when up to date; Settings shows the version and checks on request'
   const { page, context, errors } = await openNative(SAME);
   await page.waitForFunction(() => window.__calls.check === 1);
   assert.equal(await page.$('#update-card'), null);
-  await page.click('.tabs button[data-tab="settings"]');
+  await openSettings(page, 'app');
+  assert.equal(await page.textContent('#title'), 'App updates');
   const view = await page.innerText('#view');
-  assert.match(view, /App updates/);
   assert.match(view, /Installed version\s+1\.12/);
   assert.doesNotMatch(view, /Install on your phone/);
   await page.click('[data-checkupdate]');
@@ -88,9 +88,9 @@ test('no card when up to date; Settings shows the version and checks on request'
 test('the browser version has no updater', async () => {
   const { page, context, errors } = await openApp(baseData());
   assert.equal(await page.$('#update-card'), null);
-  await page.click('.tabs button[data-tab="settings"]');
+  await openSettings(page, 'app');
+  assert.equal(await page.textContent('#title'), 'Install on your phone');
   const view = await page.innerText('#view');
-  assert.match(view, /Install on your phone/);
   assert.doesNotMatch(view, /App updates/);
   await context.close();
   assert.deepEqual(errors, []);

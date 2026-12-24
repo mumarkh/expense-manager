@@ -3,7 +3,7 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { openApp, baseData, entry, importFile, teardown, STORE_KEY } = require('./helpers');
+const { openApp, baseData, entry, importFile, teardown, STORE_KEY, openSettings } = require('./helpers');
 
 after(teardown);
 
@@ -11,7 +11,7 @@ const LOG = 'expense-manager-v1-backup';
 const daysAgo = n => new Date(Date.now() - n * 864e5).toISOString();
 const spend = (note, made, more = {}) => entry('expense', 100, '2026-01-05', { accountId: 'hbl', categoryId: 'home', note, createdAt: made, ...more });
 const log = page => page.evaluate(k => JSON.parse(localStorage.getItem(k)), LOG);
-const settings = page => page.click('.tabs button[data-tab="settings"]');
+const settings = page => openSettings(page, 'backup');
 
 /** Opens the app with the last backup noted, and browser or Android features replaced by `stub`. */
 const open = (data, { last, stub, arg } = {}) => openApp(data, { beforeLoad: async p => {

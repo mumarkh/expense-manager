@@ -2,7 +2,7 @@
 
 A small personal app to track expenses, savings and investments in PKR. It is an installable, offline-capable web app (PWA): open the link on your phone and choose **Add to Home screen** / **Install app**.
 
-**Your data stays on your device.** The one exception is the optional monthly statement, which goes to a script in your own Google account. Use *Settings → Save backup* to keep a file on the device and *Share backup* to send a copy elsewhere (e.g. to Google Drive).
+**Your data stays on your device.** The one exception is the optional monthly statement, which goes to a script in your own Google account. Use *Settings → Backup → Save backup* to keep a file on the device and *Share backup* to send a copy elsewhere (e.g. to Google Drive).
 
 ## Features
 - Several bank accounts plus cash, each with its real starting balance

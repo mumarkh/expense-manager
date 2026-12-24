@@ -193,15 +193,6 @@ function dueCard() {
     ${foot}</div>`;
 }
 
-function recurringCard() {
-  const n = db.recurring.length;
-  return `<div class="card">
-    <h2>Recurring entries</h2>
-    <p class="small muted" style="margin-top:0">Set up bills, salary and committee installments once. The app reminds you when each is due and records it when you confirm.</p>
-    <button class="btn secondary" data-recurring>${n ? `See all (${n})` : '+ Set up recurring entries'}</button>
-  </div>`;
-}
-
 function recurringList(scroll = 0) {
   const active = activeRecurring(), over = db.recurring.filter(r => timesLeft(r) <= 0);
   const m = recurringMonth(), monthEnd = isoDate(periodRange('month', new Date()).end), monthStart = isoDate(periodRange('month', new Date()).start);
