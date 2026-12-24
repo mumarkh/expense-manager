@@ -132,3 +132,13 @@ test('History shows each day with its number of entries and its total', async ()
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+test('a list behind a category shows each amount once, with the date in the row', async () => {
+  const { page, context } = await openApp(baseData({ entries: [
+    entry('expense', 5400, '2026-02-20', { accountId: 'cash', categoryId: 'groceries', method: 'cash', action: 'spend', note: 'Vegetables' }),
+    entry('expense', 18500, '2026-02-03', { accountId: 'hbl', categoryId: 'groceries', method: 'pos', action: 'pos' })] }));
+  const list = async by => { await page.evaluate(([b, k]) => spendDetail({ by: b, key: k, kind: 'month', anchor: new Date(2026, 1, 1) }), by); return (await page.$$eval('#sheet li', l => l.map(x => x.innerText.replace(/\s+/g, ' ').trim()))); };
+  assert.deepEqual(await list(['cat', 'groceries']), ['Vegetables Fri 20 Feb · CASH −Rs 5,400', 'Groceries Tue 3 Feb · HBL −Rs 18,500']);
+  assert.deepEqual((await list(['acc', 'cash'])).map(x => x.replace(/^\S+ (?=Veg)/, '')), ['Vegetables Fri 20 Feb · Groceries −Rs 5,400']);
+  await context.close();
+});

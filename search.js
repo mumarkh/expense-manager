@@ -83,7 +83,7 @@ function searchResults() {
     const rows = items.slice(0, Math.max(0, room)); room -= rows.length;
     if (!rows.length) return '';
     const [word, amount] = groupTotal(items);
-    return `<div class="day-line"><span>${esc(monthLabel(ym))}</span><span class="day-total">${word} ${money(amount)}</span></div>
+    return `<div class="day-line"><span>${esc(monthLabel(ym))}</span>${items.length > 1 ? `<span class="day-total">${word} ${money(amount)}</span>` : ''}</div>
         <ul class="list">${rows.map(e => entryRow(e, null, true)).join('')}</ul>`;
   }).join('');
   return `<div class="card"><div class="figures"><div><div class="label">Found</div><b>${entriesText(found.length)}</b></div><div><div class="label">${label === 'Spent' ? 'Total spent' : label}</div><b>${money(total)}</b></div></div></div>

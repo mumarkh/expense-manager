@@ -663,8 +663,6 @@ function entrySub(e, lead, dated) {
   if (dated) parts.push(shortDate(e.date));
   return parts.join(' · ');
 }
-/** Date heading in a list of expenses, with what was spent that day. */
-const dayHead = (date, spent) => `<div class="day-head"><span>${esc(prettyDate(date))}</span><span class="day-total">Out ${money(spent)}</span></div>`;
 
 /**
  * A bank-statement view of month `r` for one account (or 'all'): opening balance, money in, money out, closing balance,
@@ -1441,8 +1439,13 @@ function spendDetail(q) {
   const items = sortNewest(all.filter(e => by.match(e, q.key)));
   const total = sum(items), spent = sum(all);
   const share = spent > 0 ? Math.round((total / spent) * 100) : 0;
-  const groups = new Map();
-  for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
+  // The title names what was tapped, so a row leaves that out and gives the date instead of a heading for every day.
+  const row = e => {
+    const note = (e.note || '').trim(), cat = catById(e.categoryId), byCat = q.by === 'cat';
+    const sub = [prettyDate(e.date).replace(/,| \d{4}$/g, ''), !byCat && note && cat.name, q.by !== 'acc' && accById(e.accountId).name].filter(Boolean).join(' · ');
+    return `<li class="tap" data-edit="${esc(e.id)}">${byCat ? '' : `<div class="emoji">${esc(cat.emoji)}</div>`}
+      <div class="grow"><div class="entry-name">${esc(note || cat.name)}</div><div class="small muted">${esc(sub)}</div></div><span class="amt">−${money(e.amount)}</span></li>`;
+  };
   let months = '';
   if (q.kind === 'year' && items.length) {
     const vals = MONTHS.map((_, m) => sum(items.filter(e => inRange(e, { start: new Date(r.start.getFullYear(), m, 1), end: new Date(r.start.getFullYear(), m + 1, 1) }))));
@@ -1458,9 +1461,7 @@ function spendDetail(q) {
       ${stat('Spent', money(total), `<div class="small muted">${share}% of spending · ${items.length} ${items.length === 1 ? 'entry' : 'entries'}</div>`, 'big solo')}
     </div>
     ${months}
-    ${items.length ? [...groups.entries()].map(([date, list]) => `
-      ${dayHead(date, sum(list))}
-      <ul class="list">${list.map(e => entryRow(e)).join('')}</ul>`).join('')
+    ${items.length ? `<ul class="list" style="margin-top:8px">${items.map(row).join('')}</ul>`
       : '<div class="empty">No expenses here any more.</div>'}`, s => {
     if (q.scroll) s.scrollTop = q.scroll;
     openedDetail = () => spendDetail({ ...q, scroll: s.scrollTop });

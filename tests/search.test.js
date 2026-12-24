@@ -26,11 +26,11 @@ test('finds entries of every month by note, person, account and amount, grouped 
   assert.equal(await page.evaluate(() => document.activeElement.id), 'search-q');
   assert.match(await results(page), /All months are searched/);
   await page.fill('#search-q', 'IMTIAZ');
-  assert.match(await results(page), /Found 3 entries Total spent Rs 40,600 Dec 2026 Spent Rs 21,900 .*16 Dec.*Oct 2026 Spent Rs 18,700/);
+  assert.match(await results(page), /Found 3 entries Total spent Rs 40,600 Dec 2026 Spent Rs 21,900 .*16 Dec.*Oct 2026 (?!Spent).*−Rs 18,700/);
   await page.fill('#search-q', 'imtiaz cash');
   assert.match(await results(page), /Found 1 entry/);
   await page.fill('#search-q', 'bilal');
-  assert.match(await results(page), /Mar 2025 Money out Rs 5,000/);
+  assert.match(await results(page), /Money out Rs 5,000 Mar 2025 .*−Rs 5,000/);
   await page.fill('#search-q', '12,400');
   assert.match(await results(page), /1 entry/);
   await page.fill('#search-q', 'nothing like this');
