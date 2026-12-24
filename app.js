@@ -6,7 +6,7 @@
    is isolated in `Store` so a Google Drive sync can be added later.
 
    Data model (version 2)
-   - accounts:    bank accounts and cash, each with an opening balance
+   - accounts:    bank accounts, cash and credit cards (cards.js), each with an opening balance
    - entries:     every money movement. `type` decides how it is counted:
        income            money earned (salary, transfer received, other)     +account
        expense           spending with a category and method (POS, online…)  -account
@@ -395,7 +395,8 @@ function sanitize(d, out) {
     const number = txt(a.number, 20).replace(/\D/g, '').slice(-4);
     if (number) acc.number = number;
     if (a.closed === true) acc.closed = true;
-    if (isObj(a.card)) acc.card = plainCopy(a.card);
+    const card = kind === 'bank' && cleanCard(a.card);
+    if (card) acc.card = card;
     return acc;
   });
   if (accounts.length) out.accounts = accounts;
@@ -512,6 +513,8 @@ const accById = id => db.accounts.find(a => a.id === id) || { id, name: 'Deleted
 const personById = id => db.people.find(p => p.id === id) || { id, name: 'Unknown person' };
 const comById = id => db.committees.find(c => c.id === id) || { id, name: 'Deleted committee', installment: 0, months: 0 };
 const invById = id => db.investments.find(i => i.id === id) || { id, name: 'Deleted investment' };
+/** Banks first, then cash, then credit cards. */
+const sortAccounts = () => { const at = a => (isCard(a) ? 2 : a.kind === 'cash' ? 1 : 0); db.accounts.sort((x, y) => at(x) - at(y)); };
 const openAccounts = () => db.accounts.filter(a => !a.closed);
 
 const CREDIT_TYPES = ['income', 'borrow', 'repay', 'committee_receive', 'divest'];
@@ -526,7 +529,8 @@ function delta(e, accId) {
   return 0;
 }
 const accountBalance = id => (Number(accById(id).opening) || 0) + sum(db.entries, e => delta(e, id));
-const totalInAccounts = () => sum(db.accounts, a => accountBalance(a.id));
+/** Money in banks and cash. What is owed on credit cards is counted apart. */
+const totalInAccounts = () => sum(moneyAccounts(), a => accountBalance(a.id));
 
 const byType = (list, type) => sum(list.filter(e => e.type === type));
 
@@ -565,7 +569,7 @@ function incomeBar(f) {
 /** Start of period + income − spent = left. */
 function availableList(a, f, startLabel) {
   return `<ul class="list avail">
-    <li><div class="grow">${startLabel}</div>${secret(a.start, { neg: false })}</li>
+    <li><div class="grow">${startLabel}${cards().length ? '<div class="small muted">less what you owed on credit cards</div>' : ''}</div>${secret(a.start, { neg: false })}</li>
     <li><div class="grow">+ Income</div><span class="amt good">${money(f.income)}</span></li>
     <li><div class="grow">− Spent</div><span class="amt">${money(f.spent)}</span></li>
     <li><div class="grow title">Left after spending</div>${secret(a.left, { neg: a.over })}</li>
@@ -631,7 +635,7 @@ function entryTitle(e) {
   switch (e.type) {
     case 'expense': { const c = catById(e.categoryId); return { emoji: c.emoji, name: c.name }; }
     case 'income': { const a = actionById(e.action); return { emoji: a?.emoji || '💰', name: a?.label || SOURCE_LABEL[e.source] || 'Income' }; }
-    case 'transfer': return e.method === 'atm'
+    case 'transfer': return isCard(accById(e.toAccountId)) ? { emoji: '💳', name: `${accById(e.toAccountId).name} bill paid` } : e.method === 'atm'
       ? { emoji: '🏧', name: 'ATM withdrawal' }
       : { emoji: '🔁', name: `${accById(e.accountId).name} → ${accById(e.toAccountId).name}` };
     case 'lend': return { emoji: '🤝', name: 'Lent to ' + personById(e.personId).name };
@@ -651,7 +655,7 @@ function entryTitle(e) {
 function entrySub(e, lead, dated) {
   const parts = lead ? [lead] : [];
   if (e.type === 'transfer' && e.method === 'atm') parts.push(`${accById(e.accountId).name} → ${accById(e.toAccountId).name}`);
-  else if (e.accountId && e.type !== 'transfer') parts.push(accById(e.accountId).name);
+  else if (e.accountId && (e.type !== 'transfer' || isCard(accById(e.toAccountId)))) parts.push(accById(e.accountId).name);
   if (dated) parts.push(shortDate(e.date));
   return parts.join(' · ');
 }
@@ -664,20 +668,21 @@ const dayHead = (date, spent) => `<div class="day-head"><span>${esc(prettyDate(d
  * when that falls inside the month. Transfers between your own accounts cancel out under 'all'.
  */
 function statement(r, acc) {
-  const chg = acc === 'all' ? netChange : e => delta(e, acc);
+  const own = moneyAccounts(), chg = acc === 'all' ? e => sum(own, a => delta(e, a.id)) : e => delta(e, acc);
   const touches = e => acc === 'all' || e.accountId === acc || e.toAccountId === acc;
   const from = isoDate(r.start), to = isoDate(r.end);
   const startDate = db.settings.openingDate || today();
-  const openings = acc === 'all' ? sum(db.accounts, a => Number(a.opening) || 0) : Number(accById(acc).opening) || 0;
+  const openings = acc === 'all' ? sum(own, a => Number(a.opening) || 0) : Number(accById(acc).opening) || 0;
   const started = startDate < to;
   const opening = (started ? openings : 0) + sum(db.entries.filter(e => e.date < from), chg);
   const items = db.entries.filter(e => inRange(e, r) && touches(e));
   const moneyIn = sum(items, e => Math.max(0, chg(e))), moneyOut = sum(items, e => Math.max(0, -chg(e)));
-  const spent = sum(items.filter(e => e.type === 'expense' && (acc === 'all' || e.accountId === acc)));
+  const spent = sum(items.filter(e => e.type === 'expense' && (acc === 'all' ? !isCard(accById(e.accountId)) : e.accountId === acc)));
   const days = new Map();
   for (const e of items) {
     const d = chg(e);
-    const day = days.get(e.date) || { in: 0, out: 0 };
+    const day = days.get(e.date) || { in: 0, out: 0, card: 0 };
+    if (acc === 'all' && e.type === 'expense' && isCard(accById(e.accountId))) day.card += e.amount;
     if (d > 0) day.in += d; else day.out -= d;
     days.set(e.date, day);
   }
@@ -690,7 +695,7 @@ function statement(r, acc) {
 function entryRow(e, accId, dated = false, name = '') {
   const t = entryTitle(e);
   const note = (e.note || '').trim(); // the description leads; the category drops to the small line
-  const d = accId ? delta(e, accId) : netChange(e);
+  const d = accId ? delta(e, accId) : e.type === 'transfer' && isCard(accById(e.toAccountId)) ? -e.amount : netChange(e); // a paid card bill has left your money
   const sub = entrySub(e, name ? '' : note ? t.name : t.kind, dated);
   return `<li class="tap" data-edit="${esc(e.id)}">
     <div class="emoji">${esc(t.emoji)}</div>
@@ -924,15 +929,15 @@ function moneyRows(accs) {
   const row = a => `
     <li class="tap" data-accview="${esc(a.id)}"><div class="emoji">${esc(a.emoji)}</div><div class="grow title">${esc(a.name)}</div>
       ${secret(accountBalance(a.id))}<span class="muted">›</span></li>`;
-  const banks = accs.filter(a => a.kind !== 'cash'), others = accs.filter(a => a.kind === 'cash');
-  if (!banks.length) return others.map(row).join('');
+  const banks = accs.filter(a => a.kind !== 'cash' && !isCard(a)), others = accs.filter(a => a.kind === 'cash'), owed = cardRows(accs.filter(isCard));
+  if (!banks.length) return others.map(row).join('') + owed;
   const open = ui.banksOpen;
   return `
     <li class="tap bank-group ${open ? 'open' : ''}" data-banks aria-expanded="${open}"><div class="emoji">🏦</div>
       <div class="grow"><div class="title">Bank accounts</div><div class="small muted">${banks.length} account${banks.length === 1 ? '' : 's'}</div></div>
       ${secret(sum(banks, a => accountBalance(a.id)))}<span class="chev muted">${ICON.chevron}</span></li>
     ${open ? `<li class="bank-sub"><ul class="list">${banks.map(row).join('')}</ul></li>` : ''}
-    ${others.map(row).join('')}`;
+    ${others.map(row).join('')}${owed}`;
 }
 
 function savingsBreakdown(f) {
@@ -1046,8 +1051,8 @@ const VIEWS = {
     for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
     const box = (label, value) => `<div><div class="label">${label}</div>${value}</div>`;
     const day = ([date, list]) => {
-      const { in: got, out } = st.days.get(date);
-      const totals = [got && `<span class="good">In ${money(got)}</span>`, out && `<span>Out ${money(out)}</span>`].filter(Boolean).join(' · ');
+      const { in: got, out, card } = st.days.get(date);
+      const totals = [got && `<span class="good">In ${money(got)}</span>`, out && `<span>Out ${money(out)}</span>`, card && `<span>Card ${money(card)}</span>`].filter(Boolean).join(' · ');
       return `<div class="day-line"><span>${esc(prettyDate(date).replace(/ \d{4}$/, ''))}</span>${list.length > 1 && totals ? `<span class="day-total">${totals}</span>` : ''}</div>
         <ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul>`;
     };
@@ -1084,6 +1089,7 @@ const VIEWS = {
     const parts = [['Accounts', acc, 'acc'], ['Investments', inv, 'inv'], [com < 0 ? 'Committees, still to pay' : 'Committees', com, 'com'], ['Lent out', lend, 'lend']];
     const owe = borrowedOutstanding(); // what is owed is taken off, and has no part in the bar
     if (Math.abs(owe) > 0.5) parts.push(['Borrowed, to pay back', -owe, 'owe']);
+    if (Math.abs(cardsOwed()) > 0.5) parts.push(['Credit cards, to pay', -cardsOwed(), 'owe']);
     const people = db.people.filter(p => !isBorrowerOnly(p)).map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
     const section = (title, add, rows, none, after = '') => `
       <div class="card section">
@@ -1097,7 +1103,7 @@ const VIEWS = {
     return `
       <div class="card money-card">
         <div class="money-label">What you own (net worth)</div>
-        <div class="money-total">${secret(acc + lend + com + inv - owe)}</div>
+        <div class="money-total">${secret(acc + lend + com + inv - owe - cardsOwed())}</div>
         <div class="split" aria-hidden="true">${ui.showAmounts ? parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div class="own-${c}" style="flex:${v}"></div>`).join('') : ''}</div>
         <div class="figures">${parts.map(([name, v, c]) => `<div><div class="label"><i class="own-${c}"></i>${name}</div>${secret(v)}</div>`).join('')}</div>
       </div>
@@ -1133,7 +1139,7 @@ const SETTINGS_PAGES = {
       <div class="card">
         <ul class="list">${db.accounts.map(a => `
           <li class="tap" data-acct="${esc(a.id)}"><div class="emoji">${esc(a.emoji)}</div>
-            <div class="grow"><div class="title">${esc(a.name)}${a.closed ? ' <span class="small muted">(closed)</span>' : ''}</div><div class="small muted">${a.kind === 'cash' ? 'Cash' : 'Bank'} · started with ${secretText(a.opening || 0)}</div></div>
+            <div class="grow"><div class="title">${esc(a.name)}${a.closed ? ' <span class="small muted">(closed)</span>' : ''}</div><div class="small muted">${isCard(a) ? 'Credit card' : a.kind === 'cash' ? 'Cash' : 'Bank'} · started with ${secretText(a.opening || 0)}</div></div>
             ${secret(accountBalance(a.id))}<span class="muted">›</span></li>`).join('')}</ul>
         <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
         <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Setup again</button></div>
@@ -1406,7 +1412,7 @@ const chipRow = (field, items, selected) => `<div class="chips">${items.map(x =>
 function defaultAccountId() {
   const open = openAccounts();
   if (open.some(a => a.id === db.settings.lastAccount)) return db.settings.lastAccount;
-  return (open.find(a => a.kind === 'bank') || open[0] || db.accounts[0]).id;
+  return (open.find(a => a.kind === 'bank' && !isCard(a)) || open[0] || db.accounts[0]).id;
 }
 /* The form asks first what happened: money spent, received or moved. Nothing that decides where an
    amount is counted is guessed: a category, and what was received or moved, must be picked. */
@@ -1421,7 +1427,7 @@ const ENTRY_HINT = {
   repay: 'Lowers what they owe you, not income', cpayout: 'Your own money back, not income', divest: 'Your own money back, not income',
 };
 const modeOf = actionId => Object.keys(ENTRY_MODES).find(m => ENTRY_MODES[m].actions.includes(actionId));
-const fitsAccount = (a, acc) => !a.kinds || a.kinds.includes(acc.kind);
+const fitsAccount = (a, acc) => (isCard(acc) ? CARD_ACTIONS.includes(a.id) : !a.kinds || a.kinds.includes(acc.kind));
 /** What an entry was recorded as. Entries from old backups may not say, so it is worked out from their type. */
 function actionOf(e) {
   const same = ACTIONS.filter(a => a.type === e.type), acc = accById(e.accountId);
@@ -1442,6 +1448,10 @@ function entryForm(existing, preset = {}) {
   const st = existing ? { ...existing, action: actionOf(existing).id, amount: withCommas(String(existing.amount)) }
     : { accountId: defaultAccountId(), action: null, amount: '', date: today(), note: '', ...preset };
   st.amount = withCommas(String(st.amount));
+  const leaveCard = () => { // a card can only buy things and give cash
+    if (isCard(accById(st.accountId))) st.accountId = (moneyAccounts().find(a => !a.closed && a.kind === 'bank') || moneyAccounts().find(a => !a.closed) || accById(st.accountId)).id;
+  };
+  if (!existing && st.action && !fitsAccount(actionById(st.action), accById(st.accountId))) leaveCard();
   st.mode = modeOf(st.action) || 'spent';
   st.open = null; // the row whose choices are showing: 'account' or 'method'
   const payTo = db.people.filter(p => owedPeople().includes(p) || (existing && existing.personId === p.id));
@@ -1515,7 +1525,7 @@ function entryForm(existing, preset = {}) {
       ${st.mode === 'spent' ? categoryHtml() : actionHtml(acc)}
       <div id="f-budget" aria-live="polite">${budgetText()}</div>
       <div class="form-rows">
-        ${formRow(st.open, 'account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts), st.accountId))}
+        ${formRow(st.open, 'account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts).filter(a => !isCard(a) || st.mode === 'spent' || st.action === 'atm'), st.accountId))}
         ${st.mode === 'spent' && methods.length > 1 ? formRow(st.open, 'method', 'Paid by', esc(METHOD_LABEL[act.method]), chipRow('action', methods, st.action)) : ''}
         <label class="form-row"><span class="l">Date</span><span class="grow title" id="f-datetext">${esc(dateText(st.date))}</span><span class="chev muted">${ICON.chevron}</span><input type="date" id="f-date" value="${esc(st.date)}" aria-label="Date"></label>
         <label class="form-row"><span class="l">Note</span><input id="f-note" class="grow" value="${esc(st.note)}" placeholder="Optional, e.g. Imtiaz" maxlength="120"></label>
@@ -1545,7 +1555,7 @@ function entryForm(existing, preset = {}) {
       const { set, v, open } = b.dataset;
       if (set) {
         capture(s);
-        if (set === 'mode' && v !== st.mode) st.action = null;
+        if (set === 'mode' && v !== st.mode) { st.action = null; if (v !== 'spent') leaveCard(); }
         st[set] = v; st.open = null;
         if (set === 'personId') st.newPerson = false;
         if (set === 'action' && !fitsAccount(actionById(v), accById(st.accountId))) st.accountId = openAccounts().find(a => fitsAccount(actionById(v), a)).id;
@@ -1631,7 +1641,7 @@ function writeoffEdit(e) {
 /* ----- First-run setup: real bank accounts and cash ----- */
 
 function setupForm(firstRun) {
-  const rows = db.accounts.filter(a => !a.closed).map(a => ({ id: a.id, name: a.name, kind: a.kind, opening: a.opening || '' }));
+  const rows = moneyAccounts().filter(a => !a.closed).map(a => ({ id: a.id, name: a.name, kind: a.kind, opening: a.opening || '' }));
   if (!rows.some(r => r.kind === 'bank')) rows.unshift({ name: '', kind: 'bank', opening: '' });
   let date = db.settings.openingDate || today();
   const draw = s => {
@@ -1679,7 +1689,7 @@ function setupForm(firstRun) {
         if (a) Object.assign(a, { name: r.name, opening: r.opening });
         else db.accounts.push({ id: uid(), name: r.name, kind: r.kind, emoji: r.kind === 'cash' ? '💵' : '🏦', opening: r.opening });
       }
-      db.accounts.sort((x, y) => (x.kind === 'cash') - (y.kind === 'cash')); // banks first, then cash
+      sortAccounts();
       if (!isValidDate(date)) { toast('Check the date'); return; }
       Object.assign(db.settings, { openingDate: date, setupDone: true });
       persist(); closeSheet(); render(); toast('Accounts saved');
@@ -1690,6 +1700,7 @@ function setupForm(firstRun) {
 /* ----- Account, category, committee, investment, person sheets ----- */
 
 function accountForm(existing) {
+  if (isCard(existing)) { cardForm(existing); return; }
   const used = existing ? db.entries.some(e => e.accountId === existing.id || e.toAccountId === existing.id) : false;
   let kind = existing?.kind || 'bank';
   openSheet(`
@@ -1698,6 +1709,7 @@ function accountForm(existing) {
       <div class="seg" style="margin-bottom:12px">
         <button type="button" data-kind="bank" class="${kind === 'bank' ? 'active' : ''}" ${used ? 'disabled' : ''}>🏦 Bank</button>
         <button type="button" data-kind="cash" class="${kind === 'cash' ? 'active' : ''}" ${used ? 'disabled' : ''}>💵 Cash</button>
+        ${existing ? '' : '<button type="button" data-newcard>💳 Credit card</button>'}
       </div>
       <div class="row">
         <div class="field" style="width:80px"><label for="a-emoji">Icon</label><input id="a-emoji" maxlength="4" value="${esc(existing?.emoji || '🏦')}" style="text-align:center"></div>
@@ -1712,10 +1724,11 @@ function accountForm(existing) {
     </form>`, s => {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.dataset.kind) { kind = b.dataset.kind; s.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('active', x.dataset.kind === kind)); const em = s.querySelector('#a-emoji'); if (['🏦', '💵'].includes(em.value)) em.value = kind === 'cash' ? '💵' : '🏦'; }
+      if ('newcard' in b.dataset) cardForm();
+      else if (b.dataset.kind) { kind = b.dataset.kind; s.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('active', x.dataset.kind === kind)); const em = s.querySelector('#a-emoji'); if (['🏦', '💵'].includes(em.value)) em.value = kind === 'cash' ? '💵' : '🏦'; }
       else if ('close' in b.dataset) askCloseSheet();
       else if ('delacct' in b.dataset) {
-        if (db.accounts.length <= 1) { toast('Keep at least one account'); return; }
+        if (moneyAccounts().length <= 1) { toast('Keep at least one account'); return; }
         if (!confirm(`Delete "${existing.name}"? ${CAN_RESTORE}`)) return;
         moveToTrash('account', existing);
         persist(); closeSheet(); render(); toast('Moved to Recently deleted');
@@ -2060,7 +2073,7 @@ function restoreFromTrash(t) {
   const live = db[part].find(x => x.id === item.id);
   if (!live) db[part].push(item);
   else if (kind === 'category') Object.assign(live, item); // "Other" was deleted and made again
-  if (kind === 'account') db.accounts.sort((x, y) => (x.kind === 'cash') - (y.kind === 'cash')); // banks first, then cash
+  if (kind === 'account') sortAccounts();
   if (kind === 'investment') db.valuations.push(...t.valuations);
   if (t.recurring) db.recurring.push(...t.recurring);
   if (kind === 'category') [...db.entries, ...db.recurring].forEach(e => { if (e.categoryId === 'other' && t.moved.includes(e.id)) e.categoryId = item.id; });
@@ -2280,6 +2293,8 @@ const VIEW_ACTIONS = {
   newcat: () => categoryForm(),
   theme: () => themeForm(),
   recurring: () => recurringList(),
+  card: v => cardDetail(v),
+  paycard: v => payCardForm(v),
   lender: v => lenderDetail(v),
   payback: v => entryForm(null, { action: 'payback', personId: v, amount: String(borrowSummary(personById(v)).owed) }),
   lock: v => lockAction(v),

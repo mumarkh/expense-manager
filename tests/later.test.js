@@ -7,7 +7,7 @@ const { openApp, baseData, entry, teardown, importFile, STORE_KEY } = require('.
 after(teardown);
 
 const future = () => baseData({
-  accounts: [{ id: 'hbl', name: 'HBL', kind: 'bank', emoji: '🏦', opening: 100000, card: { limit: 5000, billDay: 5 } }],
+  accounts: [{ id: 'hbl', name: 'HBL', kind: 'bank', emoji: '🏦', opening: 100000, card: { limit: 5000, billDay: 5, payDay: 20, remind: 3 } }],
   entries: [entry('expense', 100, '2026-01-02', { accountId: 'hbl', categoryId: 'home' }), entry('future_kind', 700, '2026-01-03', { accountId: 'hbl', personId: 'p', note: 'keep me' })],
   zakat: { due: '2026-03-01', gold: true, nested: { ok: 1 } },
 });
@@ -20,7 +20,7 @@ test('data of a feature this version does not have is kept, does not count, and 
   assert.equal(d.entries.length, 1);
   assert.equal(d.laterEntries[0].note, 'keep me');
   assert.deepEqual(d.zakat, { due: '2026-03-01', gold: true, nested: { ok: 1 } });
-  assert.deepEqual(d.accounts[0].card, { limit: 5000, billDay: 5 });
+  assert.deepEqual(d.accounts[0].card, { limit: 5000, billDay: 5, payDay: 20, remind: 3 });
   await context.close();
 
   const again = await openApp(d); // a second start with the same version changes nothing
