@@ -239,7 +239,7 @@ test('content security policy blocks inline scripts and outside connections', as
 });
 
 test('no third-party code, trackers or remote resources are loaded', () => {
-  for (const f of ['app.js', 'recurring.js', 'backup.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
+  for (const f of ['app.js', 'recurring.js', 'backup.js', 'budgets.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
     const urls = src.match(/https?:\/\/[^\s'")]+/g) || [];
     assert.deepEqual(urls, [], `${f} references outside URLs`);
@@ -260,6 +260,6 @@ test('service worker only caches this site, GET requests, and successful respons
 });
 
 test('no use of eval, new Function, document.write or string timers in the app', () => {
-  const app = ['app.js', 'recurring.js', 'backup.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
+  const app = ['app.js', 'recurring.js', 'backup.js', 'budgets.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
   assert.doesNotMatch(app, /\beval\(|new Function\(|document\.write|setTimeout\(\s*['"`]/);
 });

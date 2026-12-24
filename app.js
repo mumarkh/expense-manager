@@ -18,6 +18,7 @@
    - people, committees, investments, valuations, categories
    - trash:       single items deleted in the last 30 days, see "Recently deleted"
    - laterEntries, and unknown parts: see "must not take saved data with it" below
+   - budgets:     savings target and monthly limits per category (see budgets.js)
    - recurring:   bills, salary and so on that repeat (see recurring.js)
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
@@ -237,6 +238,7 @@ const Store = {
       valuations: [],
       trash: [],
       recurring: [],
+      budgets: { target: 0, limits: [] },
       settings: { openingDate: today(), setupDone: false, lastAccount: null },
       updatedAt: new Date().toISOString(),
     };
@@ -439,6 +441,7 @@ function sanitize(d, out) {
   out.recurring = cleanRecurring(d.recurring);
 
   for (const k of LATER_PARTS) if (isObj(d[k])) out[k] = plainCopy(d[k]);
+  out.budgets = cleanBudgets(d.budgets);
 
   const st = isObj(d.settings) ? d.settings : {};
   out.settings = {
@@ -1018,6 +1021,7 @@ const VIEWS = {
         <ul class="list money-list">${moneyRows(accs)}</ul>
       </div>
       ${monthCard(r, f, byCategory(month))}
+      ${budgetCard()}
       <div class="card">
         <div class="card-top"><h2>Recent</h2>${recent.length ? '<button class="link-btn" data-go="history">See all ›</button>' : ''}</div>
         ${recent.length ? `<ul class="list">${recent.map(e => entryRow(e)).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
@@ -1149,6 +1153,7 @@ function settingsList() {
   return group('Money', [
     row('data-page="accounts"', '🏦', 'Accounts', open),
     row('data-page="categories"', '🏷️', 'Expense categories', db.categories.length),
+    row('data-budgets', '🎯', 'Budgets', budgetCount() ? `${budgetCount()} set` : 'None'),
     row('data-recurring', '🔁', 'Recurring entries', recurring || 'None'),
   ]) + group('Your data', [
     row('data-page="backup"', '🛟', 'Backup', backedUp ? agoText(daysSince(backedUp)) : 'None yet'),
@@ -1474,6 +1479,9 @@ function entryForm(existing, preset = {}) {
   };
   const dateText = d => (d === today() ? 'Today' : d === isoDate(addDays(new Date(), -1)) ? 'Yesterday' : isValidDate(d) ? prettyDate(d) : 'Choose a date');
 
+  const budgetText = () => (st.mode === 'spent' ? budgetNote(st) : '');
+  const showBudgetNote = s => { s.querySelector('#f-budget').innerHTML = budgetText(); };
+
   const draw = s => {
     settleChoices();
     const acc = accById(st.accountId), act = st.action && actionById(st.action), top = s.scrollTop;
@@ -1485,6 +1493,7 @@ function entryForm(existing, preset = {}) {
       <div class="seg">${Object.entries(ENTRY_MODES).map(([id, m]) => `<button type="button" data-set="mode" data-v="${id}" class="${st.mode === id ? 'active' : ''}" aria-pressed="${st.mode === id}">${m.name}</button>`).join('')}</div>
       <label class="big-amount"><span>Rs</span><input id="f-amount" data-money inputmode="decimal" placeholder="0" value="${esc(st.amount)}" aria-label="Amount in PKR"></label>
       ${st.mode === 'spent' ? categoryHtml() : actionHtml(acc)}
+      <div id="f-budget" aria-live="polite">${budgetText()}</div>
       <div class="form-rows">
         ${formRow(st.open, 'account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts), st.accountId))}
         ${st.mode === 'spent' && methods.length > 1 ? formRow(st.open, 'method', 'Paid by', esc(METHOD_LABEL[act.method]), chipRow('action', methods, st.action)) : ''}
@@ -1507,7 +1516,7 @@ function entryForm(existing, preset = {}) {
   openSheet('', s => {
     draw(s);
     if (!existing) setTimeout(() => s.querySelector('#f-amount')?.focus(), 50);
-    s.oninput = ev => { if (ev.target.id === 'f-date') s.querySelector('#f-datetext').textContent = dateText(ev.target.value); };
+    s.oninput = ev => { if (ev.target.id === 'f-date') s.querySelector('#f-datetext').textContent = dateText(ev.target.value); capture(s); showBudgetNote(s); };
     s.onclick = ev => {
       if (ev.target.id === 'f-date') { try { ev.target.showPicker(); } catch (e) { /* the browser opens it itself */ } return; }
       const b = ev.target.closest('button');
@@ -2249,6 +2258,7 @@ const VIEW_ACTIONS = {
   newcat: () => categoryForm(),
   theme: () => themeForm(),
   recurring: () => recurringList(),
+  budgets: () => budgetForm(),
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),

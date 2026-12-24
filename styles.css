@@ -334,11 +334,11 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .restore-warn { font-weight: 600; }
 
 /* Settings list: one row per subject */
-.set-head { margin: 14px 6px 6px; font-size: .8rem; font-weight: 700; color: var(--muted); }
+.set-head { margin: 10px 6px 6px; font-size: .8rem; font-weight: 700; color: var(--muted); }
 .set-head:first-child { margin-top: 2px; }
-.set-card { padding: 2px 14px; }
+.set-card { padding: 2px 14px; margin-bottom: 8px; }
 .set-card .list li { padding: 0; }
-.set-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; border: 0; background: none; text-align: left; }
+.set-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; border: 0; background: none; text-align: left; }
 .set-row .emoji, .set-row .theme-dot { width: 34px; height: 34px; border-radius: 10px; }
 .set-name { flex: none; font-weight: 600; }
 .set-row.bad .set-name { color: var(--danger); }
@@ -449,3 +449,15 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .fab { transition: transform .2s, visibility .2s; }
 .fab.away { transform: translateY(150px); visibility: hidden; }
 li.tap:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+
+/* Budgets */
+#f-budget:not(:empty) { margin-top: 12px; }
+.budget-left { background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; }
+.budget-sum { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#budget-card .btn { margin-top: 8px; }
+.budget-bar > div { background: var(--good); }
+.budget-bar.near > div { background: var(--warn); }
+.budget-bar.over > div { background: var(--danger); }
+.budget-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.budget-row label { display: block; }
+.budget-row input { width: 128px; flex: none; min-height: 48px; padding: 10px 12px; text-align: right; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
