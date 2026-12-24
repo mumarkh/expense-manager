@@ -112,6 +112,8 @@ test('rows that open something are buttons for screen readers and the keyboard',
 test('on every screen: nothing smaller than 12 pixels, everything tapped at least 44 high, no sideways scrolling', async () => {
   const { page, context, errors } = await open('home');
   await page.setViewportSize({ width: 320, height: 640 });
+  // Phones differ in how tall their font is, so heights must not depend on it.
+  await page.evaluate(() => { const tight = new CSSStyleSheet(); tight.replaceSync('* { line-height: 1 !important; }'); document.adoptedStyleSheets = [tight]; });
   const check = async (where, root) => {
     const bad = await page.evaluate(sel => {
       const out = [], el = document.querySelector(sel), seen = x => x.getClientRects().length > 0;
