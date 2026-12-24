@@ -1,0 +1,80 @@
+'use strict';
+// App themes: picking colours and a pattern, keeping them, and staying readable in light and dark.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { openApp, baseData, importFile, teardown, STORE_KEY } = require('./helpers');
+
+after(teardown);
+const savedTheme = page => page.evaluate(k => JSON.parse(localStorage.getItem(k)).settings.theme, STORE_KEY);
+const banner = page => page.evaluate(() => getComputedStyle(document.querySelector('.topbar')).backgroundImage);
+const withTheme = theme => { const d = baseData(); d.settings.theme = theme; return d; };
+const openPicker = async page => { await page.click('.tabs button[data-tab="settings"]'); await page.click('#view [data-theme]'); };
+
+test('picking colours and a pattern applies at once and survives a restart', async () => {
+  const { page, context, errors } = await openApp(baseData());
+  try {
+    const before = await banner(page);
+    await openPicker(page);
+    await page.click('[data-pick="ocean"]');
+    await page.click('[data-pattern="waves"]');
+    assert.notEqual(await banner(page), before);
+    assert.equal(await page.locator('.topbar').getAttribute('data-pat'), 'waves');
+    await page.click('#sheet [data-close]');
+    assert.match(await page.textContent('#view [data-theme]'), /Ocean · Waves/);
+    const chosen = await banner(page);
+    await page.reload();
+    assert.equal(await banner(page), chosen);
+    assert.equal(await page.locator('body').getAttribute('data-pat'), 'waves');
+    await openPicker(page);
+    await page.click('[data-pick="classic"]');
+    await page.click('[data-pattern="none"]');
+    assert.equal(await banner(page), before);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('"My own" takes two colours and remembers them while another theme is used', async () => {
+  const { page, context, errors } = await openApp(baseData());
+  try {
+    await openPicker(page);
+    await page.click('[data-pick="custom"]');
+    await page.click('[data-from="#be123c"]');
+    await page.click('[data-to="#4338ca"]');
+    assert.equal(await banner(page), 'linear-gradient(135deg, rgb(190, 18, 60), rgb(67, 56, 202))');
+    await page.click('[data-pick="forest"]');
+    await page.click('[data-pick="custom"]');
+    assert.deepEqual(await savedTheme(page), { id: 'custom', pattern: 'none', from: '#be123c', to: '#4338ca' });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('a backup without a theme keeps the current one; unknown theme values are dropped', async () => {
+  const { page, context, errors } = await openApp(withTheme({ id: 'violet', pattern: 'dots' }));
+  try {
+    await importFile(page, baseData());
+    assert.deepEqual(await savedTheme(page), { id: 'violet', pattern: 'dots' });
+    await importFile(page, withTheme({ id: 'custom', pattern: '"><img src=x>', from: 'red;}', to: '#000000' }));
+    assert.deepEqual(await savedTheme(page), { id: 'classic', pattern: 'none' });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('text stays readable in every theme and in every pair of own colours', async () => {
+  const { page, context } = await openApp(baseData());
+  try {
+    const low = await page.evaluate(() => {
+      const bad = [];
+      const pairs = [...THEMES.filter(t => t.id !== 'classic').map(t => [t.from, t.to]), ...THEME_COLORS.flatMap(([a]) => THEME_COLORS.map(([b]) => [a, b]))];
+      const text = { light: ['#17201d', '#525b58'], dark: ['#e8eeeb', '#a4b0ab'] }; // --text and the themed --muted in styles.css
+      for (const [from, to] of pairs) {
+        for (const c of [from, to]) if (contrast(c, '#ffffff') < 4.5) bad.push(`white on ${c}`);
+        for (const [mode, s] of Object.entries(themeShades({ from, to }))) {
+          for (const on of ['bg', 'card', 'soft']) if (contrast(s.brand, s[on]) < 4.5) bad.push(`${mode} accent on ${on}, ${from}`);
+          for (const t of text[mode]) for (const on of ['bg', 'card', 'page-a', 'page-b']) if (contrast(t, s[on]) < 4.5) bad.push(`${mode} ${t} on ${on}, ${from} ${to}: ${contrast(t, s[on]).toFixed(2)}`);
+        }
+      }
+      return [...new Set(bad)];
+    });
+    assert.deepEqual(low, []);
+  } finally { await context.close(); }
+});
