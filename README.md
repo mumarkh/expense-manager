@@ -18,6 +18,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Monthly budgets and a savings target: what can still be spent, and a warning before a category goes over (`budgets.js`)
 - Return per year for each investment, judged against a savings rate you choose (`returns.js`)
 - Search across all months, with filters (`search.js`)
+- Automatic daily backup to your own Google Drive, through the same script as the monthly statement (`drive-backup.js`)
 - JSON backup: save to the device, share a copy, restore after seeing what is in the file, and a reminder after 30 days without a backup (`backup.js`)
 - *Recently deleted* in Settings: deleted items can be restored for 30 days. *Delete all data* asks you to type DELETE and keeps a full copy there first
 

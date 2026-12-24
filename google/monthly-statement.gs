@@ -1,17 +1,25 @@
 /**
- * Expense Manager: monthly statement by email.
+ * Expense Manager: monthly statement by email, and automatic backup to Google Drive.
  *
  * This runs in your own Google account. The app sends it your statement each time your entries change,
- * and on the 1st of the next month it emails the finished statement to you. It can send email as you
- * and run on a schedule. It cannot read your email or your files.
+ * and on the 1st of the next month it emails the finished statement to you. If you turn on the automatic
+ * backup, the app also sends a copy of your data once a day, which is saved in the Drive folder
+ * "Expense Manager backups". Google asks for access to your Drive because of that folder. The script
+ * does not open anything else there, and it cannot read your email.
  *
- * Setup: Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone.
- * Then paste the web app link into the app: Settings > Monthly statement.
+ * Setup: choose allowDrive next to Run, press Run and allow access (only needed for the backup).
+ * Then Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone.
+ * Then paste the web app link into the app: Settings > Monthly statement, or Settings > Backup.
+ * After replacing an older copy of this script: Deploy > Manage deployments > pencil > New version.
  * The link works like a password, so don't share it.
  */
 
 var PART = 8000; // Google allows 9 KB per saved value, so a statement is saved in parts
 var MOST = 200000; // and 500 KB in all, for two months
+var FOLDER = 'Expense Manager backups';
+var DAYS_KEPT = 7; // the last 7 days with a backup, then the last backup of each month
+var MONTHS_KEPT = 12;
+var BACKUP_FILE = /^expense-backup-(\d{4}-\d{2}-\d{2})(?: \d+)?\.json$/;
 
 function doGet() {
   return ContentService.createTextOutput('Ready. Copy the address of this page into the Expense Manager app: Settings > Monthly statement.');
@@ -25,10 +33,11 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents);
     var props = PropertiesService.getScriptProperties();
     if (req.action === 'stop') {
-      props.deleteAllProperties();
+      props.getKeys().forEach(function (k) { if (k.indexOf('backup') !== 0) props.deleteProperty(k); });
       removeTriggers();
       return reply({ ok: true });
     }
+    if (req.action === 'backup') return reply(saveBackup(props, req));
     var email = String(req.email || '');
     if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) return reply({ ok: false, error: 'email' });
 
@@ -73,6 +82,67 @@ function sendDueStatements() {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Run this once by hand, so that Google asks you to allow the use of Drive. */
+function allowDrive() {
+  backupFolder(PropertiesService.getScriptProperties());
+}
+
+/** Saves the backup of a day. One device only: two would keep replacing each other's copies. */
+function saveBackup(props, req) {
+  if (req.check) { backupFolder(props); return { ok: true }; }
+  var device = String(req.device || ''), known = props.getProperty('backupDevice');
+  if (!device || !/^\d{4}-\d{2}-\d{2}$/.test(req.date)) return { ok: false, error: 'request' };
+  if (known && known !== device && req.take !== true) return { ok: false, error: 'device' };
+  var data = JSON.parse(req.data); // a broken copy must not replace a good one
+  if (data.app !== 'expense-manager' || !Array.isArray(data.entries)) return { ok: false, error: 'request' };
+  var folder = backupFolder(props), name = 'expense-backup-' + req.date, entries = Number(req.entries) || 0;
+
+  var sameDay = backups(folder).filter(function (b) { return b.date === req.date; });
+  var file = folder.createFile(name + '.json', req.data, 'application/json');
+  file.setDescription(entries + ' entries');
+  // The new copy takes the place of today's earlier ones, unless much is missing from it: then both stay.
+  var kept = 0;
+  sameDay.forEach(function (b) {
+    if (known === device && entries * 2 >= (parseInt(b.file.getDescription(), 10) || 0)) b.file.setTrashed(true);
+    else kept++;
+  });
+  if (kept) file.setName(name + ' ' + (kept + 1) + '.json');
+  props.setProperty('backupDevice', device);
+  removeOldBackups(folder);
+  return { ok: true };
+}
+
+function backupFolder(props) {
+  var id = props.getProperty('backupFolder');
+  try { if (id) { var f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } } catch (e) { /* deleted: use another */ }
+  var found = DriveApp.getFoldersByName(FOLDER), folder = null;
+  while (!folder && found.hasNext()) { var x = found.next(); if (!x.isTrashed()) folder = x; }
+  folder = folder || DriveApp.createFolder(FOLDER);
+  props.setProperty('backupFolder', folder.getId());
+  return folder;
+}
+
+/** The backups in the folder, newest first. Files with other names are never touched. */
+function backups(folder) {
+  var out = [], files = folder.getFiles();
+  while (files.hasNext()) {
+    var f = files.next(), m = BACKUP_FILE.exec(f.getName());
+    if (m && !f.isTrashed()) out.push({ file: f, date: m[1] });
+  }
+  return out.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.file.getDateCreated() - a.file.getDateCreated(); });
+}
+
+/** Moves backups that are no longer needed to Drive's bin, where Google keeps them for another 30 days. */
+function removeOldBackups(folder) {
+  var days = {}, months = {}, dayCount = 0, monthCount = 0;
+  backups(folder).forEach(function (b) {
+    var month = b.date.slice(0, 7), keep = days[b.date] === true;
+    if (!(b.date in days)) { days[b.date] = dayCount < DAYS_KEPT; if (days[b.date]) { dayCount++; keep = true; } }
+    if (!months[month]) { months[month] = true; monthCount++; if (monthCount <= MONTHS_KEPT) keep = true; }
+    if (!keep) b.file.setTrashed(true);
+  });
 }
 
 function sendEmail(to, subject, s) {

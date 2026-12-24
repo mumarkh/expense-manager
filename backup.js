@@ -17,12 +17,12 @@ const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
 
 const BackupLog = {
   key: 'expense-manager-v1-backup',
-  /** { at, how: 'saved' | 'shared' | 'file', later } where at and later are times, or '' when there is none. */
+  /** { at, how: 'saved' | 'shared' | 'file' | 'drive', later } where at and later are times, or '' when there is none. */
   get() {
     let d;
     try { d = JSON.parse(localStorage.getItem(this.key)); } catch (e) { /* treated as empty */ }
     if (!isObj(d)) d = {};
-    return { at: stamp(d.at), how: ['saved', 'shared', 'file'].includes(d.how) ? d.how : 'saved', later: stamp(d.later) };
+    return { at: stamp(d.at), how: ['saved', 'shared', 'file', 'drive'].includes(d.how) ? d.how : 'saved', later: stamp(d.later) };
   },
   set(d) { try { localStorage.setItem(this.key, JSON.stringify(d)); } catch (e) { console.error('Could not note the backup', e); } },
   done(how, at = new Date().toISOString()) { this.set({ at, how, later: '' }); },
@@ -37,7 +37,7 @@ const deviceWord = () => (NATIVE || /Android|iPhone|iPad|Mobile/i.test(navigator
 
 function backupCard() {
   const log = BackupLog.get(), dev = deviceWord();
-  const how = { saved: `saved on this ${dev}`, shared: 'shared', file: 'the file you restored' }[log.how];
+  const how = { saved: `saved on this ${dev}`, shared: 'shared', file: 'the file you restored', drive: 'in your Google Drive' }[log.how];
   return `<div class="card" id="backup-card">
         <ul class="list"><li><div class="emoji">🛟</div><div class="grow">
           <div class="title">Last backup: ${log.at ? agoText(daysSince(log.at)) : 'none yet'}</div>
@@ -62,6 +62,8 @@ function entriesSinceBackup() {
 
 /** Home: shown when nothing was backed up for 30 days and there is something new to lose. */
 function backupReminder() {
+  const drive = driveWarning();
+  if (drive) return drive;
   const { at, later } = BackupLog.get(), waiting = entriesSinceBackup();
   if (!waiting || (later && daysSince(later) < BACKUP_LATER_DAYS)) return '';
   const since = at || db.entries.map(e => e.createdAt).filter(Boolean).sort()[0];
