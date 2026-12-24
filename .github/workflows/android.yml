@@ -11,9 +11,11 @@ on:
 permissions:
   contents: write
 
+# Pull request builds are replaced by newer pushes, but main builds run one after another
+# and are never cancelled: a cancelled publish could leave a new APK next to an old version.json.
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   apk:

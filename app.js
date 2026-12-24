@@ -1329,9 +1329,14 @@ async function startUpdate() {
   try {
     const r = await updater.install();
     upd.state = r.status === 'permission' ? 'permission' : 'installing';
+    // The app reads the release again before downloading, so it may install a newer version than the card said.
+    if (r.versionName) upd.info = { ...upd.info, versionCode: r.versionCode, versionName: r.versionName };
   } catch (e) {
     upd.state = 'available';
     alert(e && e.message ? e.message : 'Could not download the update. Please try again.');
+    render();
+    checkForUpdate(); // a newer release may have come out meanwhile: show what is there now
+    return;
   }
   render();
 }
@@ -1349,7 +1354,8 @@ function onAppResume() {
   if (!updater) return;
   if (upd.state === 'permission') { startUpdate(); return; }
   if (upd.state === 'installing') { upd.state = 'available'; render(); return; }
-  if (Date.now() - upd.checkedAt > 3 * 3600 * 1000) checkForUpdate();
+  // Releases can come minutes apart, so look again whenever the app comes back after a short while.
+  if (Date.now() - upd.checkedAt > 10 * 60 * 1000) checkForUpdate();
 }
 
 /* ---------------- Sheets ---------------- */
