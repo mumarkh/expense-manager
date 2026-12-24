@@ -102,8 +102,8 @@ test('the + button steps aside while scrolling down and returns on the way up', 
 
 test('rows that open something are buttons for screen readers and the keyboard', async () => {
   const { page, context, errors } = await open('history');
-  await page.focus('[data-edit="e-1"]');
-  assert.equal(await page.getAttribute('[data-edit="e-1"]', 'role'), 'button');
+  await page.focus('[data-edit="e-1"] .tap-in');
+  assert.equal(await page.getAttribute('[data-edit="e-1"] .tap-in', 'role'), 'button');
   await page.keyboard.press('Enter');
   assert.match(await page.innerText('#sheet h3'), /Edit entry/);
   await context.close();
@@ -140,6 +140,22 @@ test('a person is renamed on a form of the app, which goes back to their page', 
   assert.match(await sheet(), /<b>Ali<\/b> Raza Rename Owes you/);
   await page.click('[data-rename]'); await page.click('#sheet [data-close]');
   assert.match(await sheet(), /Owes you/, '✕ goes back to the page too');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a form is announced by its title, keeps the keyboard inside, and gives the focus back', async () => {
+  const { page, context, errors } = await open();
+  await page.focus('[data-com] .tap-in'); await page.keyboard.press('Enter');
+  assert.equal(await page.getAttribute('#sheet', 'aria-label'), 'Office');
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement === document.body || $('#sheet').contains(document.activeElement)), true, 'tab ' + i);
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest('[data-com]')), true);
+  assert.equal(await page.evaluate(() => $('#view').inert), false);
+  assert.equal(await page.$('ul > [role=button]'), null, 'rows stay list items');
   assert.deepEqual(errors, []);
   await context.close();
 });

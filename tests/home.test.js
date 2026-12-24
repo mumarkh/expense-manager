@@ -60,3 +60,15 @@ test('long names stay on the screen of a small phone, and links and buttons are 
   await context.close();
   assert.deepEqual(errors, []);
 });
+
+test('an overdue bill comes above the backup reminder, one that is only coming up below it', async () => {
+  for (const [next, first] of [['2026-02-10', 'due-card'], ['2026-02-27', 'backup']]) {
+    const d = baseData({ entries: Array.from({ length: 30 }, (_, i) => entry('expense', 100, '2026-02-01', { accountId: 'hbl', categoryId: 'home', method: 'pos', action: 'pos', note: 'n' + i })),
+      recurring: [{ id: 'r', name: 'Internet', action: 'online', amount: 4500, accountId: 'hbl', categoryId: 'utilities', every: 'month', day: Number(next.slice(8)), next, remind: 0 }] });
+    const { page, context } = await openApp(d, { beforeLoad: p => p.clock.setFixedTime(new Date('2026-02-20T10:00:00')) });
+    const y = async sel => (await page.locator(sel).first().boundingBox()).y;
+    const due = await y('.due-card'), backup = await y('[data-backuplater]');
+    assert.equal(due < backup ? 'due-card' : 'backup', first);
+    await context.close();
+  }
+});

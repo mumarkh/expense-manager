@@ -80,7 +80,7 @@ test('Savings screen: parts add up to what you own, also when a committee is sti
   assert.equal(await page.$eval('.split', e => e.children.length), 0, 'nor do the shares show');
   await page.click('#eye-all');
   // 105,000 + 50,000 + 12,000 − 1,000 − 5,000 = 161,000 in accounts; −11,000 owed; 5,000 lent.
-  assert.match(await text('.money-card'), /Rs 155,000 Accounts Rs 161,000 Investments Rs 0 Committees, still to pay -Rs 11,000 Lent out Rs 5,000/);
+  assert.match(await text('.money-card'), /Rs 155,000 Accounts Rs 161,000 Investments Rs 0 Committees, still to pay −Rs 11,000 Lent out Rs 5,000/);
   assert.match(await text(), /Office 1 of 12 paid · payout received, you still owe/);
   assert.match(await text(), /Ali Returned Rs 0 of Rs 5,000/);
   await page.click('[data-savedmonth]');

@@ -126,7 +126,7 @@ async function checkScreen(page, root, where = root) {
       if (!seen(x)) continue;
       const h = Math.round(x.getBoundingClientRect().height), text = x.textContent.trim().slice(0, 30);
       if ([...x.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(x).fontSize) < 12) out.push('small text: ' + text);
-      if (x.matches('button:not(.swatch):not(.icon-opt), li[role=button]') && h < 44) out.push(`low (${h}): ${text}`);
+      if (x.matches('button:not(.swatch):not(.icon-opt), .tap-in') && h < 44) out.push(`low (${h}): ${text}`);
     }
     if (el.scrollWidth > el.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
     document.adoptedStyleSheets = [];

@@ -184,6 +184,9 @@ const recurRow = (r, sub, right, attrs = '') => `<li ${attrs}><div class="emoji"
   <div class="grow"><div class="title entry-name">${esc(r.name)}</div><div class="small muted">${sub}</div></div>${right}</li>`;
 const recurAmount = r => (r.varies ? 'About ' : '') + money(expectedAmount(r));
 
+/** Whether something on the due card is due already, not only coming up. */
+const anythingDue = () => activeRecurring().some(isDue) || otherDues().some(x => x.from <= today());
+
 /** Home: what to confirm now and what comes next. Empty until something recurring is set up. */
 function dueCard() {
   const all = activeRecurring(), others = otherDues(); if (!all.length && !others.length) return '';
@@ -351,7 +354,7 @@ function recurringForm(existing) {
         : `<div class="row">${dayInput('Day')}<div class="field grow"><label for="r-month">Month</label><select id="r-month">${MONTHS_FULL.map((m, i) => `<option value="${i + 1}" ${i + 1 === Number(st.month) ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>`}</div>
       <p class="hint" id="r-first">${esc(hint())}</p>
       ${existing ? '<button type="button" class="btn danger" data-del>Delete</button>' : ''}
-      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div></form>`;
+      <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add recurring entry'}</button></div></form>`;
   };
   const capture = s => {
     st.name = s.querySelector('#r-name').value;

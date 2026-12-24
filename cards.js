@@ -140,7 +140,7 @@ function cardForm(existing) {
       <div class="field"><label for="k-num">Last 4 digits (optional)</label><input id="k-num" inputmode="numeric" maxlength="4" value="${esc(existing?.number || '')}"></div>
       ${existing ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="k-closed" ${existing.closed ? 'checked' : ''}> Card is closed (hide it when adding entries)</label>` : ''}
       ${existing && !used ? '<button type="button" class="btn danger" data-delcard>Delete</button>' : ''}
-      <div class="sheet-foot"><button class="btn" type="submit">Save</button></div></form>`, s => {
+      <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add credit card'}</button></div></form>`, s => {
     s.onclick = ev => {
       const t = ev.target.closest('button'); if (!t) return;
       if ('close' in t.dataset) askCloseSheet();
