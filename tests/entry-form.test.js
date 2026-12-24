@@ -194,3 +194,24 @@ test('the main button stays in view on a small phone, in light and dark, and its
     assert.ok(r.contrast >= 4.5, `${colorScheme} contrast ${r.contrast}`);
   }
 });
+
+test('with large text on the phone, category names and the greeting are not cut', async () => {
+  const { page, context } = await openApp(baseData());
+  const columns = () => page.$eval('.cat-grid', g => getComputedStyle(g).gridTemplateColumns.split(' ').length);
+  await page.setViewportSize({ width: 360, height: 740 });
+  for (const [size, cols] of [[16, 4], [18, 4], [21, 3], [26, 2]]) {
+    await page.evaluate(n => { document.documentElement.style.fontSize = n + 'px'; checkTextSize(); entryForm(); }, size);
+    assert.equal(await columns(), cols, size + 'px');
+    const cut = await page.evaluate(() => {
+      const wide = sel => [...document.querySelectorAll(sel)].filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.textContent);
+      const title = document.querySelector('#title');
+      // The longest greeting, whatever the time of day and in a wide font
+      title.textContent = 'Good afternoon';
+      title.style.letterSpacing = '.06em';
+      return wide('.cat-tile span, #title');
+    });
+    assert.deepEqual(cut, [], size + 'px');
+    await page.evaluate(() => closeSheet());
+  }
+  await context.close();
+});

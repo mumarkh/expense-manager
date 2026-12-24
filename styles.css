@@ -73,7 +73,7 @@ button { cursor: pointer; }
 }
 .topbar-logo { width: 38px; height: 38px; border-radius: 11px; flex: none; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
 .topbar-text { flex: 1; min-width: 0; }
-.topbar h1 { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar h1 { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: .01em; line-height: 1.2; overflow-wrap: break-word; }
 .topbar-sub { font-size: .8rem; opacity: .82; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn { flex: none; width: 48px; height: 48px; border-radius: 14px; border: 0; display: grid; place-items: center;
   background: rgba(255,255,255,.16); color: #fff; }
@@ -122,7 +122,6 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entry-name { font-weight: 600; font-size: 1rem; overflow-wrap: anywhere; }
-.day-head { font-size: .8rem; color: var(--muted); margin: 14px 4px 4px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .day-total { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 4px; }
@@ -198,7 +197,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .field input, .field select, .field textarea {
   width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
 }
-.amount-input { font-size: 2rem !important; font-weight: 700; text-align: center; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 8px 12px; font-size: .85rem; }
 .chip.active { background: var(--fill); background-origin: border-box; color: #fff; border-color: transparent; }
@@ -397,7 +396,7 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .form-row input.grow:focus { outline: 0; }
 .form-row:focus-within { box-shadow: 0 2px 0 -1px var(--brand); }
 /* The date box lies invisibly over its row, so a tap anywhere on the row opens the phone's calendar */
-.form-row #f-date { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; }
+.form-row input[type=date] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; cursor: pointer; }
 .form-choices { padding: 10px 0; border-bottom: 1px solid var(--line); }
 
 /* Undo in the message at the bottom */
@@ -519,3 +518,21 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
   body:has(#view .page-foot):has(#view input:focus) .tabs { display: none; }
   body:has(#view input:focus) .page-foot { bottom: 0; }
 }
+
+/* Large text set on the phone, see checkTextSize() in app.js */
+.big-text .cat-grid { grid-template-columns: repeat(3, 1fr); }
+.big-text .topbar-logo { display: none; }
+.big-text .topbar-sub { white-space: normal; }
+.big-text .entry-name, .big-text .area-name, .big-text .cat-tile span { overflow-wrap: break-word; }
+.big-text .figures .amt { white-space: nowrap; }
+.big-text .form-row .l { width: 84px; }
+.huge-text { --tabs-h: 76px; }
+.huge-text .tabs button { font-size: .62rem; }
+.huge-text .cat-grid { grid-template-columns: repeat(2, 1fr); }
+.huge-text .figures { grid-template-columns: 1fr; }
+.huge-text .areas li, .huge-text #month-card li { flex-wrap: wrap; }
+.huge-text .list .row.between { flex-wrap: wrap; }
+.big-text .list .title { white-space: normal; }
+.huge-text .set-value { display: none; }
+.huge-text .set-name { flex: 1; min-width: 0; }
+.huge-text .money-total .amt { font-size: 1.45rem; white-space: nowrap; }

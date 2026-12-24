@@ -146,3 +146,13 @@ test('the average per day counts the days up to today, from the day tracking sta
   assert.deepEqual(await opened('2026-05-10', [buy(1000, '2026-05-10')]), [], 'on the first day it would only repeat the total');
   assert.deepEqual(await opened('2026-05-01', []), [], 'nothing spent');
 });
+
+test('money that comes back from a loan is not shown as a loss', async () => {
+  const { page, context } = await openApp(baseData({ people: [{ id: 'p', name: 'Ali' }], entries: [entry('lend', 50000, '2026-01-12', { accountId: 'hbl', personId: 'p' }), entry('repay', 20000, '2026-02-15', { accountId: 'hbl', personId: 'p' })] }));
+  const row = await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = savingsBreakdown(flows(db.entries.filter(e => e.date >= '2026-02-01'))); const li = [...d.querySelectorAll('li')].find(x => /Loans returned/.test(x.textContent)); return [li.querySelector('.amt').className.trim(), li.textContent.replace(/\s+/g, ' ')]; });
+  assert.equal(row[0], 'amt');
+  assert.match(row[1], /Loans returned to you ?back in your accounts, so not new savings[-−]Rs 20,000/);
+  const off = await page.evaluate(() => { db.entries.push({ id: 'w', type: 'writeoff', amount: 30000, date: '2026-02-20', personId: 'p' }); const f = flows(db.entries.filter(e => e.date >= '2026-02-01')); return savingsBreakdown(f).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); });
+  assert.match(off, /Loans returned to you .*[-−]Rs 20,000 Loans written off will not come back [-−]Rs 30,000/, 'a written-off loan is a loss of its own');
+  await context.close();
+});

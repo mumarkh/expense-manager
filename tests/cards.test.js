@@ -27,7 +27,7 @@ test('purchases count when made, paying the bill does not, and what is owed is k
   await page.click('#eye-all');
   assert.match(await flat(page, '.money-card'), /Rs 100,000 .*Visa you owe Rs 39,100/);
   await page.click('.tabs button[data-tab="invest"]');
-  assert.match(await flat(page, '.money-card'), /Rs 60,900 .*Credit cards, to pay [-−]Rs 39,100/);
+  assert.match(await flat(page, '.money-card'), /Rs 60,900 .*Credit cards [-−]Rs 39,100/);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -116,6 +116,20 @@ test('History of all accounts keeps card purchases apart from money out, and the
   for (const call of ["cardDetail('cc')", "payCardForm('cc')", 'cardForm()', 'cardForm(cards()[0])', "entryForm(null, { action: 'pos', accountId: 'cc' })", 'accountForm()']) {
     await page.evaluate(call); await checkScreen(page, '#sheet', call);
   }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('paying a bill uses the same rows as a new entry', async () => {
+  const { page, context, errors } = await openApp(withCard([buy(15200, '2026-12-05')], { payDay: 24 }), at);
+  await page.evaluate(() => payCardForm('cc'));
+  const rows = async () => (await page.$$eval('#sheet .form-row', r => r.map(x => x.innerText.replace(/\s+/g, ' ').trim())));
+  assert.deepEqual(await rows(), ['From 🏦 HBL', 'Date Today']);
+  await page.click('#sheet [data-open]'); await page.click('#sheet [data-set][data-v="cash"]');
+  await page.fill('#k-date', '2026-12-21');
+  assert.deepEqual(await rows(), ['From 💵 CASH', 'Date Yesterday']);
+  await page.click('#sheet [type=submit]');
+  assert.deepEqual(await page.evaluate(() => { const e = db.entries.at(-1); return [e.accountId, e.toAccountId, e.date]; }), ['cash', 'cc', '2026-12-21']);
   assert.deepEqual(errors, []);
   await context.close();
 });

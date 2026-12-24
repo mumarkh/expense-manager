@@ -88,6 +88,7 @@ test('a bill that changes opens the confirm screen, which can use cash and anoth
   await page.click('#sheet button[type=submit]');
   assert.equal((await db()).entries.length, 1, 'a bad amount records nothing');
   await page.fill('#r-amount', '12,400');
+  await page.click('#sheet [data-open=account]');
   await page.click('#sheet [data-set=accountId][data-v=cash]');
   assert.equal(await page.inputValue('#r-amount'), '12,400', 'choosing an account keeps the amount');
   await page.fill('#r-date', '2027-01-04');

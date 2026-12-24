@@ -237,23 +237,29 @@ function recurringConfirm(id) {
   const over = timesLeft(r) <= 0, ok = targetExists(r) && !over && accs.length;
   let accountId = accs.some(a => a.id === r.accountId) ? r.accountId : accs.find(a => a.id === defaultAccountId())?.id || accs[0]?.id;
   const word = doneWord(r);
+  let choosing = false; // whether the accounts are showing
+  const accRow = () => { const a = accById(accountId); return formRow(choosing ? 'account' : null, 'account', out ? 'From' : 'Into', `${esc(a.emoji || '')} ${esc(a.name)}`, chipRow('accountId', accs, accountId)); };
   openSheet(`
     ${sheetHead(`${esc(recurEmoji(r))} ${esc(r.name)}`, '<button type="button" class="link-btn" data-edititem>Edit</button>')}
     <p class="small muted" style="margin:0 0 12px">${over ? 'All installments are paid.' : `${dueText(r.next)} · ${esc(prettyDate(r.next))}`}</p>
-    ${ok ? `<form autocomplete="off">
-      <div class="field"><input class="amount-input" id="r-amount" data-money inputmode="decimal" value="${esc(withCommas(String(expectedAmount(r))))}" aria-label="Amount in PKR"></div>
+    ${ok ? `<form id="r-form" autocomplete="off">
+      <label class="big-amount"><span>Rs</span><input id="r-amount" data-money inputmode="decimal" placeholder="0" value="${esc(withCommas(String(expectedAmount(r))))}" aria-label="Amount in PKR"></label>
       ${last ? `<p class="hint" style="text-align:center">Last time: ${money(last.amount)} on ${esc(shortDate(last.date))}</p>` : ''}
-      <div class="field"><label>${out ? 'Paid from' : 'Received in'}</label><div id="r-acc">${chipRow('accountId', accs, accountId)}</div></div>
-      <div class="field"><label for="r-date">${kind === 'income' ? 'Received on' : 'Paid on'}</label><input type="date" id="r-date" value="${today()}"></div>
-      <button class="btn" type="submit">Confirm ${word === 'Done' ? 'done' : word.toLowerCase()}</button>
+      <div class="form-rows"><div id="r-acc">${accRow()}</div>${dateRow('r-date', today())}</div>
     </form>` : over ? '' : `<p class="hint bad">${accs.length ? 'What this was for has been deleted. Edit it to choose again.' : 'Add an account in Settings first.'}</p>`}
     ${over ? '' : `<div class="btn-row">
-      ${isDue(r) ? '<button type="button" class="btn secondary" data-later>Remind me tomorrow</button>' : ''}
+      ${isDue(r) ? '<button type="button" class="btn secondary" data-later>Remind tomorrow</button>' : ''}
       <button type="button" class="btn secondary" data-skip>Skip this ${r.every}</button>
-    </div>`}`, s => {
+    </div>`}
+    ${ok ? `<div class="sheet-foot"><button class="btn" type="submit" form="r-form">Confirm ${word === 'Done' ? 'done' : word.toLowerCase()}</button></div>` : ''}`, s => {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.dataset.set) { accountId = b.dataset.v; s.querySelector('#r-acc').innerHTML = chipRow('accountId', accs, accountId); }
+      if (b.dataset.set || b.dataset.open) {
+        if (b.dataset.set) accountId = b.dataset.v;
+        choosing = !b.dataset.set && !choosing;
+        s.querySelector('#r-acc').innerHTML = accRow();
+        s.querySelector('#r-acc [data-open]').focus({ preventScroll: true });
+      }
       else if ('close' in b.dataset) closeSheet();
       else if ('edititem' in b.dataset) recurringForm(r);
       else if ('later' in b.dataset) {

@@ -62,7 +62,7 @@ const valueIsOld = s => s.invested > 0 && s.latest && valueAge(s) > VALUE_OLD_DA
 function returnText(s) {
   if (s.status === 'new') return s.invested > 0 ? 'Add its value to see the return' : 'Nothing in it now';
   const rate = s.status === 'early' ? `${pct(s.ret)} so far` : s.yearly === null ? `${pct(s.ret)} in total` : `${pct(s.yearly)} a year`;
-  return `${rate} · ${valueIsOld(s) ? `<span class="warn">value ${valueAge(s)} days old</span>` : heldText(s.held)}`;
+  return valueIsOld(s) ? `${rate} · <span class="warn">value ${valueAge(s)} days old</span>` : rate;
 }
 
 /** What Growing, Stagnant and Losing mean, with the rate they are judged against. */

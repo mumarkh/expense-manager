@@ -121,6 +121,20 @@ function forgetStatementMail() {
   if (c) callScript(c.url, { action: 'stop' }).catch(() => {});
 }
 
+/** Shows the parts of a setup marked data-step one step at a time; the last step holds the form. Returns what moves it on or back. */
+function setupSteps(s, total) {
+  let step = 1;
+  const show = () => {
+    s.querySelectorAll('[data-step]').forEach(x => (x.hidden = Number(x.dataset.step) !== step));
+    s.querySelector('[data-stepname]').textContent = `Step ${step} of ${total}`;
+    s.querySelector('[data-stepback]').hidden = step === 1;
+    s.querySelector('[data-stepnext]').hidden = step === total;
+  };
+  show();
+  return by => { step = Math.min(total, Math.max(1, step + by)); show(); };
+}
+const STEP_BUTTONS = '<button type="button" class="btn secondary" data-stepback>Back</button><button type="button" class="btn" data-stepnext>Next</button>';
+
 function statementForm() {
   const c = statementMail;
   let script = '';
@@ -128,7 +142,7 @@ function statementForm() {
     <form autocomplete="off" novalidate>
       ${sheetHead('Monthly statement')}
       ${c ? '' : `<p class="small muted" data-step="1">A small script in your Google account sends the email. It is easiest to set up on a computer. You do this once.</p>
-      <div class="form-label" id="m-step" aria-live="polite"></div>
+      <div class="form-label" data-stepname aria-live="polite"></div>
       <div class="step" data-step="1">Copy the script.<button type="button" class="btn secondary" data-copyscript>Copy script</button></div>
       <div class="step" data-step="2">Open <b>script.google.com</b>, choose <b>New project</b>, replace everything there with the script, and save.</div>
       <div class="step" data-step="3">Choose <b>Deploy</b>, then <b>New deployment</b>, and pick the type <b>Web app</b>. Set <b>Execute as</b> to <b>Me</b> and <b>Who has access</b> to <b>Anyone</b>.</div>
@@ -141,26 +155,19 @@ function statementForm() {
         ${c ? '<button type="button" class="btn danger" data-mailoff>Stop the emails</button>' : ''}
       </div>
       <div class="sheet-foot two">
-        ${c ? '' : '<button type="button" class="btn secondary" data-stepback>Back</button><button type="button" class="btn" data-stepnext>Next</button>'}
+        ${c ? '' : STEP_BUTTONS}
         <button class="btn" type="submit" data-step="5">${c ? 'Save' : 'Connect'}</button>
       </div>
     </form>`, s => {
     if (!c) fetch('google/monthly-statement.gs').then(r => r.text()).then(t => { script = t; }).catch(() => {});
     const hint = m => { const h = s.querySelector('#m-hint'); if (h) { h.textContent = m; h.classList.add('bad'); } };
     // First setup shows one step at a time; the last one holds the form.
-    let step = 1;
-    const showStep = () => {
-      s.querySelectorAll('[data-step]').forEach(x => (x.hidden = Number(x.dataset.step) !== step));
-      s.querySelector('#m-step').textContent = `Step ${step} of 5`;
-      s.querySelector('[data-stepback]').hidden = step === 1;
-      s.querySelector('[data-stepnext]').hidden = step === 5;
-    };
-    if (!c) showStep();
+    const move = c ? null : setupSteps(s, 5);
     s.onclick = async ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) askCloseSheet();
-      else if ('stepnext' in b.dataset) { step++; showStep(); }
-      else if ('stepback' in b.dataset) { step--; showStep(); }
+      else if ('stepnext' in b.dataset) move(1);
+      else if ('stepback' in b.dataset) move(-1);
       else if ('copyscript' in b.dataset) {
         try { if (!script) throw new Error('not loaded'); await navigator.clipboard.writeText(script); toast('Script copied'); }
         catch (e) { toast('Could not copy the script. Try again in a moment.'); }
