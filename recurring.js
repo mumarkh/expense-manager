@@ -191,7 +191,7 @@ function dueCard() {
   const otherRow = (x, sub, right) => `<li class="tap" ${x.attr}><div class="emoji">${esc(x.emoji)}</div>
     <div class="grow"><div class="title entry-name">${esc(x.name)}</div><div class="small muted">${sub}${x.amount ? ` · ${x.amount}` : ''}</div></div>${right}</li>`;
   const list = [
-    ...all.map(r => ({ date: r.next, due: isDue(r), html: (sub, right) => recurRow(r, `${sub} · ${recurAmount(r)}`, right, 'class="tap" data-recurring'),
+    ...all.map(r => ({ date: r.next, due: isDue(r), html: (sub, right) => recurRow(r, `${sub} · ${recurAmount(r)}`, right, 'class="tap" data-page="recurring"'),
       button: `<button class="btn small" data-paid="${esc(r.id)}" aria-label="${esc(doneWord(r) + ': ' + r.name)}">${doneWord(r)}</button>` })),
     ...others.map(x => ({ date: x.date, due: x.from <= today(), html: (sub, right) => otherRow(x, sub, right), button: `<button class="btn small" ${x.attr} aria-label="${esc(x.name)}">${x.word}</button>` })),
   ].sort((a, b) => a.date.localeCompare(b.date));
@@ -200,7 +200,8 @@ function dueCard() {
   return `<div class="card due-card"><ul class="list">${due.map(x => x.html(dueText(x.date), x.button)).join('')}</ul></div>`;
 }
 
-function recurringList(scroll = 0) {
+/** The Recurring entries page of Settings. */
+function recurringPage() {
   const active = activeRecurring(), over = db.recurring.filter(r => timesLeft(r) <= 0);
   const m = recurringMonth(), monthEnd = isoDate(periodRange('month', new Date()).end), monthStart = isoDate(periodRange('month', new Date()).start);
   const status = r => {
@@ -211,26 +212,23 @@ function recurringList(scroll = 0) {
   };
   const row = (r, st) => recurRow(r, `${scheduleText(r)} · ${st}`,
     `<span class="amt ${recurOut(r) ? '' : 'good'}">${recurAmount(r)}</span><span class="muted">›</span>`, `class="tap" data-item="${esc(r.id)}"`);
-  openSheet(`
-    <div class="row between" style="margin-bottom:12px"><h3 style="margin:0">Recurring entries</h3><button class="btn small secondary" data-close aria-label="Close">✕</button></div>
+  return `<div class="card">
     ${db.recurring.length ? `<div class="stats">
       ${stat(`Still to pay in ${esc(m.label)}`, money(m.toPay))}${stat('Already confirmed', `${m.done} of ${m.total}`)}
     </div>
     <ul class="list">${active.map(r => row(r, status(r))).join('')}${over.map(r => row(r, 'finished')).join('')}</ul>`
       : '<div class="empty">Nothing here yet.<br>Add rent, bills, school fees, salary or a committee installment.</div>'}
     <button class="btn" data-add style="margin-top:12px">+ Add recurring entry</button>
-    ${reminderNote()}`, s => {
-    s.scrollTop = scroll;
-    s.onclick = ev => {
-      const b = ev.target.closest('button,[data-item]'); if (!b) return;
-      if ('close' in b.dataset) { closeSheet(); return; }
-      if ('notify' in b.dataset) { allowReminders().then(ok => { if (ok) { if (s.querySelector('[data-notify]')) recurringList(s.scrollTop); toast('Phone notifications are on'); } else toast('Allow notifications for Expense Manager in Android settings'); }); return; }
-      const top = s.scrollTop;
-      sheetParent = () => recurringList(top);
-      if ('add' in b.dataset) recurringForm();
-      else recurringConfirm(b.dataset.item);
-    };
-  });
+    ${reminderNote()}
+  </div>`;
+}
+function mountRecurringPage(el) {
+  el.onclick = ev => {
+    const b = ev.target.closest('button,[data-item]'); if (!b) return;
+    if ('notify' in b.dataset) allowReminders().then(ok => { render(); toast(ok ? 'Phone notifications are on' : 'Allow notifications for Expense Manager in Android settings'); });
+    else if ('add' in b.dataset) recurringForm();
+    else recurringConfirm(b.dataset.item);
+  };
 }
 
 function recurringConfirm(id) {
@@ -240,8 +238,8 @@ function recurringConfirm(id) {
   let accountId = accs.some(a => a.id === r.accountId) ? r.accountId : accs.find(a => a.id === defaultAccountId())?.id || accs[0]?.id;
   const word = doneWord(r);
   openSheet(`
-    <div class="row between"><h3 style="margin:0">${esc(recurEmoji(r))} ${esc(r.name)}</h3><button type="button" class="btn small secondary" data-edititem>Edit</button></div>
-    <p class="small muted" style="margin:4px 0 12px">${over ? 'All installments are paid.' : `${dueText(r.next)} · ${esc(prettyDate(r.next))}`}</p>
+    ${sheetHead(`${esc(recurEmoji(r))} ${esc(r.name)}`, '<button type="button" class="link-btn" data-edititem>Edit</button>')}
+    <p class="small muted" style="margin:0 0 12px">${over ? 'All installments are paid.' : `${dueText(r.next)} · ${esc(prettyDate(r.next))}`}</p>
     ${ok ? `<form autocomplete="off">
       <div class="field"><input class="amount-input" id="r-amount" data-money inputmode="decimal" value="${esc(withCommas(String(expectedAmount(r))))}" aria-label="Amount in PKR"></div>
       ${last ? `<p class="hint" style="text-align:center">Last time: ${money(last.amount)} on ${esc(shortDate(last.date))}</p>` : ''}
@@ -252,8 +250,7 @@ function recurringConfirm(id) {
     ${over ? '' : `<div class="btn-row">
       ${isDue(r) ? '<button type="button" class="btn secondary" data-later>Remind me tomorrow</button>' : ''}
       <button type="button" class="btn secondary" data-skip>Skip this ${r.every}</button>
-    </div>`}
-    <div class="btn-row"><button type="button" class="btn secondary" data-close>Close</button></div>`, s => {
+    </div>`}`, s => {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.dataset.set) { accountId = b.dataset.v; s.querySelector('#r-acc').innerHTML = chipRow('accountId', accs, accountId); }

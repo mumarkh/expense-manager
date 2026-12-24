@@ -2,17 +2,16 @@
 // Deleting: the typed confirmation, the 30-day "Recently deleted" list, and bringing things back.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, teardown, baseData, entry, importFile, STORE_KEY } = require('./helpers');
+const { openApp, teardown, baseData, entry, importFile, STORE_KEY, openSettings } = require('./helpers');
 after(teardown);
 
 const COPIES = STORE_KEY + '-deleted';
 const daysAgo = n => new Date(Date.now() - n * 864e5).toISOString();
 const stored = page => page.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE_KEY);
 const copies = page => page.evaluate(k => JSON.parse(localStorage.getItem(k) || '[]'), COPIES);
-const settings = page => page.click('.tabs button[data-tab="settings"]');
-const openTrash = async page => { await settings(page); await page.click('[data-trash]'); };
-const restore = (page, name) => page.click(`#sheet button[aria-label="Restore ${name}"]`);
-const wipe = async page => { await settings(page); await page.click('[data-wipe]'); await page.fill('#d-word', 'DELETE'); await page.click('#sheet [type="submit"]'); };
+const openTrash = page => openSettings(page, 'trash');
+const restore = (page, name) => page.click(`#view button[aria-label="Restore ${name}"]`);
+const wipe = async page => { await openSettings(page, 'wipe'); await page.fill('#d-word', 'DELETE'); await page.click('#view [type="submit"]'); };
 const spend = (note, more = {}) => entry('expense', 700, '2026-02-03', { action: 'pos', method: 'pos', accountId: 'hbl', categoryId: 'groceries', note, ...more });
 
 test('a deleted entry stops counting, survives a reload and can be restored unchanged', async () => {
@@ -25,7 +24,7 @@ test('a deleted entry stops counting, survives a reload and can be restored unch
   const before = (await stored(page)).trash[0].item;
   await page.reload();
   await openTrash(page);
-  assert.match(await page.textContent('#sheet'), /Milk.*Rs 700.*30 days left/s);
+  assert.match(await page.textContent('#view'), /Milk.*Rs 700.*30 days left/s);
   await restore(page, 'Milk');
   const d = await stored(page);
   assert.deepEqual(d.entries, [before]);
@@ -108,23 +107,22 @@ test('items and full copies are dropped after 30 days, not before', async () => 
       [COPIES, JSON.stringify([{ deletedAt: daysAgo(31), reason: 'wipe', data: baseData() }])]) });
   assert.deepEqual(await copies(page), []);
   await openTrash(page);
-  const text = await page.textContent('#sheet');
+  const text = await page.textContent('#view');
   assert.match(text, /Kept.*1 day left/s);
   assert.doesNotMatch(text, /Expired|All data/);
 });
 
 test('Delete all data needs DELETE typed exactly', async () => {
   const { page } = await openApp(baseData({ entries: [spend('Milk')] }));
-  await settings(page);
-  await page.click('[data-wipe]');
+  await openSettings(page, 'wipe');
   for (const word of ['', 'delete', 'DELET', 'DELETE ALL']) {
     await page.fill('#d-word', word);
-    assert.equal(await page.isDisabled('#sheet [type="submit"]'), true, word);
+    assert.equal(await page.isDisabled('#view [type="submit"]'), true, word);
     await page.press('#d-word', 'Enter');
   }
   assert.equal((await stored(page) || { entries: [1] }).entries.length, 1);
-  await page.click('#sheet [data-close]');
-  assert.equal(await page.isHidden('#sheet'), true);
+  await page.click('#back');
+  assert.equal(await page.isVisible('.set-row'), true);
 });
 
 test('all data can be brought back after deleting it, and what was added since is kept', async () => {
@@ -156,7 +154,7 @@ test('nothing is deleted when there is no room for a copy, unless a backup file 
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-savefile]')]);
   assert.match(download.suggestedFilename(), /expense-backup/);
   await page.waitForFunction(() => /✓/.test(document.querySelector('[data-savefile]').textContent));
-  await page.click('#sheet [type="submit"]');
+  await page.click('#view [type="submit"]');
   assert.equal(await page.evaluate(() => db.entries.length), 0);
 });
 
@@ -172,7 +170,7 @@ test('restoring a backup file keeps a copy of the data it replaces', async () =>
 test('Delete for good empties the list only after typing DELETE', async () => {
   const { page } = await openApp(baseData({ trash: [{ kind: 'entry', deletedAt: daysAgo(1), item: spend('Milk') }] }));
   await openTrash(page);
-  await page.click('#sheet [data-empty]');
+  await page.click('#view [data-empty]');
   assert.equal(await page.isDisabled('#sheet [type="submit"]'), true);
   await page.fill('#d-word', 'DELETE');
   await page.click('#sheet [type="submit"]');

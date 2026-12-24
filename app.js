@@ -329,7 +329,7 @@ function themeShades({ from, to }) {
 function applyTheme() {
   const t = currentTheme(), root = document.documentElement, colors = themeColors(t);
   root.removeAttribute('style');
-  root.toggleAttribute('data-themed', t.id !== 'classic'); // not data-theme: that marks the button that opens the picker
+  root.toggleAttribute('data-themed', t.id !== 'classic');
   if (t.id !== 'classic') {
     root.style.setProperty('--from', colors.from);
     root.style.setProperty('--to', colors.to);
@@ -873,7 +873,8 @@ function spendingCompareCard(kind, c) {
 const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, reportView: 'spending', reportOpen: null, historyAnchor: new Date(), historyAcc: 'all',
   showAmounts: false, hasSecrets: false, banksOpen: false,
   search: null, // what is searched for on the History tab, or null
-  settingsPage: null }; // a key of SETTINGS_PAGES, or null for the list
+  settingsPage: null, // a key of SETTINGS_PAGES, or null for the list
+  pageFrom: 'settings', pageScroll: 0 }; // where that page was opened, to go back to
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
 const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'What you own today', settings: 'Your money, data and app' };
 // Icons are CSS masks (see .ic in styles.css), so views hold no <svg> elements.
@@ -893,7 +894,7 @@ function renderTopbar() {
   const inPage = ui.tab === 'settings' && ui.settingsPage, searching = ui.tab === 'history' && ui.search;
   const back = inPage || searching;
   $('#back').hidden = !back; $('.topbar-logo').hidden = !!back;
-  $('#back').setAttribute('aria-label', searching ? 'Back to History' : 'Back to Settings');
+  $('#back').setAttribute('aria-label', `Back to ${searching ? 'History' : TITLES[ui.pageFrom]}`);
   $('#title').textContent = ui.tab === 'home' ? greeting() : inPage ? SETTINGS_PAGES[ui.settingsPage].title : searching ? 'Search' : TITLES[ui.tab];
   $('#subtitle').textContent = inPage ? 'Settings' : searching ? 'Every month in one list' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
   const eye = $('#eye-all');
@@ -919,11 +920,17 @@ window.addEventListener('scroll', () => {
   lastScroll = y;
 }, { passive: true });
 
+let shownPage = null; // the settings page now on screen
 function render() {
   ui.hasSecrets = false;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
-  $('#view').innerHTML = VIEWS[ui.tab]();
-  tapRowsAsButtons($('#view'));
+  const name = ui.tab === 'settings' ? ui.settingsPage : null, page = SETTINGS_PAGES[name];
+  if (!page?.keep || shownPage !== name) {
+    $('#view').innerHTML = VIEWS[ui.tab]();
+    if (page?.mount) page.mount($('#view').firstElementChild);
+    tapRowsAsButtons($('#view'));
+  }
+  shownPage = name;
   $('#fab').classList.remove('away');
   $('#fab').hidden = ui.tab === 'settings'; // it would cover the last rows
   renderTopbar();
@@ -1136,8 +1143,13 @@ const VIEWS = {
 /* ---------------- Settings ---------------- */
 
 // The first screen is a short list: one row per subject, with its current state on the right.
-// A row opens a page (data-page, below) or a sheet of its own. To add a setting, put it on the
-// page it belongs to, or add a row to one of the groups.
+// Every row opens a page (data-page), never a sheet: sheets are for adding, editing or confirming
+// one thing from inside a page. To add a setting, put it on the page it belongs to, or add a page
+// here and a row to one of the groups. A page has:
+//   html()     what it shows; drawn again whenever the data changes
+//   mount(el)  optional: adds events to its first element, after each drawing
+//   keep       optional: it holds typed text, so it is drawn only when opened
+//   asks       optional: leaving after typing asks first
 
 const SETTINGS_PAGES = {
   accounts: { title: 'Accounts', html: () => `
@@ -1155,8 +1167,13 @@ const SETTINGS_PAGES = {
         <ul class="list" style="margin-top:6px">${db.categories.map(c => `
           <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${esc(c.emoji)}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
       </div>` },
+  budgets: { title: 'Budgets', html: () => budgetForm(), mount: el => mountBudgetForm(el), keep: true, asks: true },
+  recurring: { title: 'Recurring entries', html: () => recurringPage(), mount: el => mountRecurringPage(el) },
   backup: { title: 'Backup', html: () => driveCard() + backupCard() },
   statement: { title: 'Monthly statement', html: () => statementCard() },
+  trash: { title: 'Recently deleted', html: () => trashPage(), mount: el => mountTrashPage(el) },
+  wipe: { title: 'Delete all data', html: () => wipePage(), mount: el => mountWipePage(el), keep: true },
+  theme: { title: 'App theme', html: () => themePage(), mount: el => mountThemePage(el) },
   lock: { title: 'App lock', html: () => lockPage() },
   app: { title: updater ? 'App updates' : 'Install on your phone', html: () => (updater ? updateSettingsCard() : `<div class="card">
         <p class="small muted" style="margin:0"><b>Android (Chrome):</b> menu ⋮ → <i>Install app</i> or <i>Add to Home screen</i>.<br>
@@ -1178,15 +1195,15 @@ function settingsList() {
   return group('Money', [
     row('data-page="accounts"', '🏦', 'Accounts', open),
     row('data-page="categories"', '🏷️', 'Expense categories', db.categories.length),
-    row('data-budgets', '🎯', 'Budgets', budgetCount() ? `${budgetCount()} set` : 'None'),
-    row('data-recurring', '🔁', 'Recurring entries', recurring || 'None'),
+    row('data-page="budgets"', '🎯', 'Budgets', budgetCount() ? `${budgetCount()} set` : 'None'),
+    row('data-page="recurring"', '🔁', 'Recurring entries', recurring || 'None'),
   ]) + group('Your data', [
     row('data-page="backup"', '🛟', 'Backup', backedUp ? agoText(daysSince(backedUp)) : 'None yet'),
     row('data-page="statement"', '📧', 'Monthly statement', !statementMail ? 'Off' : mailError ? '<span class="bad">Problem</span>' : 'On'),
-    row('data-trash', '♻️', 'Recently deleted', deleted || 'Empty'),
-    row('data-wipe', '🗑️', 'Delete all data', '', 'bad'),
+    row('data-page="trash"', '♻️', 'Recently deleted', deleted || 'Empty'),
+    row('data-page="wipe"', '🗑️', 'Delete all data', '', 'bad'),
   ]) + group('App', [
-    row('data-theme', `<span class="theme-dot pat" data-pat="${theme.pattern}" style="${gradientOf(theme)}"></span>`, 'App theme', themeName(theme)),
+    row('data-page="theme"', `<span class="theme-dot pat" data-pat="${theme.pattern}" style="${gradientOf(theme)}"></span>`, 'App theme', themeName(theme)),
     ...(Lock.plugin ? [row('data-page="lock"', '🔒', 'App lock', Lock.on ? 'On' : 'Off')] : []),
     updater ? row('data-page="app"', '⬆️', 'App updates', newVersion ? '<span class="badge growing">New version</span>' : esc(upd.current))
       : row('data-page="app"', '📲', 'Install on your phone'),
@@ -1194,20 +1211,33 @@ function settingsList() {
 }
 
 // Like an open sheet, a settings page owns one browser history entry, so the phone's back gesture returns to the list.
+let pageTyped = false; // something was typed on a page that asks before leaving
 function openSettingsPage(page) {
   if (!SETTINGS_PAGES[page]) return;
-  ui.settingsPage = page;
+  if (!ui.settingsPage) Object.assign(ui, { pageFrom: ui.tab, pageScroll: window.scrollY });
+  Object.assign(ui, { tab: 'settings', settingsPage: page });
+  shownPage = null; pageTyped = false;
   if (!(history.state && history.state.page)) history.pushState({ page: true }, '');
-  render(); window.scrollTo(0, 0);
+  render(); slideIn(); window.scrollTo(0, 0);
 }
-function closeSettingsPage() { ui.settingsPage = null; render(); window.scrollTo(0, 0); }
+const mayLeavePage = () => !pageTyped || confirm('Leave without saving? What you typed will be lost.');
+/** Back to the list, or to the tab that opened the page, at the place it was left. */
+function leaveSettingsPage() { showTab(ui.pageFrom, ui.pageScroll); }
 /** Shows a tab from its top, leaving any settings page. */
-function showTab(tab) {
-  if (ui.settingsPage || ui.search) {
+function showTab(tab, scroll = 0) {
+  if (!mayLeavePage()) return;
+  pageTyped = false;
+  const page = ui.settingsPage;
+  if (page || ui.search) {
     ui.settingsPage = ui.search = null;
     if (history.state && history.state.page) { ownBackPending = true; history.back(); }
   }
-  ui.tab = tab; render(); window.scrollTo(0, 0);
+  ui.tab = tab; render(); if (page) slideIn(); window.scrollTo(0, scroll);
+}
+/** The same short movement for every page that opens or closes. */
+function slideIn() {
+  const v = $('#view');
+  v.classList.remove('page-in'); void v.offsetWidth; v.classList.add('page-in');
 }
 
 /* ---------------- App updates (Android) ---------------- */
@@ -1355,7 +1385,7 @@ window.addEventListener('popstate', () => {
     if ((ui.settingsPage || ui.search) && !(history.state && history.state.page)) history.pushState({ page: true }, '');
     if (!$('#sheet').hidden) history.pushState({ sheet: true }, '');
   } else if (!$('#sheet').hidden) askCloseSheet(true);
-  else if (ui.settingsPage) closeSettingsPage();
+  else if (ui.settingsPage) { if (mayLeavePage()) { pageTyped = false; leaveSettingsPage(); } else history.pushState({ page: true }, ''); }
   else if (ui.search) { ui.search = null; render(); window.scrollTo(0, 0); }
 });
 
@@ -1756,44 +1786,38 @@ function accountForm(existing) {
 
 const gradientOf = t => { const c = themeColors(t); return `--from:${c.from};--to:${c.to}`; };
 
-/** Theme picker: each tap is applied and saved at once. */
-function themeForm() {
+/** Theme picker: each tap is applied and saved at once, so the banner above it is the preview. */
+function themePage() {
   const tile = (attr, on, label, t) => `<button type="button" class="theme-tile" ${attr} aria-pressed="${on}"><span class="pat" data-pat="${t.pattern}" style="${gradientOf(t)}"></span>${label}</button>`;
   const colorRow = (key, label, t) => `<div class="field"><label>${label}</label><div class="chips">${THEME_COLORS.map(([hex, name]) =>
     `<button type="button" class="chip swatch ${t[key] === hex ? 'active' : ''}" data-${key}="${hex}" style="background:${hex}" aria-label="${label}: ${name}" aria-pressed="${t[key] === hex}"></button>`).join('')}</div></div>`;
-  const draw = s => {
-    const t = currentTheme();
-    const own = { ...OWN_COLORS, ...t, id: 'custom' };
-    s.innerHTML = `<h3>App theme</h3>
-      <div class="theme-preview pat" data-pat="${t.pattern}" style="${gradientOf(t)}"><b>${themeName(t)}</b><span>This is how your banner looks</span></div>
+  const t = currentTheme();
+  const own = { ...OWN_COLORS, ...t, id: 'custom' };
+  return `<div class="card">
       <div class="theme-label">Colours</div>
       <div class="theme-grid">${THEMES.map(x => tile(`data-pick="${x.id}"`, t.id === x.id, x.name, { id: x.id, pattern: 'none' })).join('')}
         ${tile('data-pick="custom"', t.id === 'custom', 'My own', { ...own, pattern: 'none' })}</div>
       ${t.id === 'custom' ? colorRow('from', 'First colour', t) + colorRow('to', 'Second colour', t) : ''}
       <div class="theme-label">Pattern</div>
       <div class="theme-grid">${PATTERNS.map(([id, name]) => tile(`data-pattern="${id}"`, t.pattern === id, name, { ...t, pattern: id })).join('')}</div>
-      <button type="button" class="btn" data-close>Done</button>`;
+      <p class="small muted" style="margin:0">Each choice is saved as you tap it.</p>
+    </div>`;
+}
+function mountThemePage(el) {
+  el.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    const t = { ...currentTheme() }, { pick, pattern, from, to } = b.dataset;
+    if (pick) t.id = pick;
+    if (pick === 'custom' && !t.from) Object.assign(t, OWN_COLORS);
+    if (pattern) t.pattern = pattern;
+    if (from) t.from = from;
+    if (to) t.to = to;
+    db.settings.theme = t;
+    const saved = persist(), attr = Object.keys(b.dataset)[0], value = b.dataset[attr];
+    applyTheme(); render();
+    $(`#view [data-${attr}="${value}"]`)?.focus({ preventScroll: true });
+    if (!saved) toast('Could not save: phone storage is full');
   };
-  openSheet('', s => {
-    draw(s);
-    s.onclick = ev => {
-      const b = ev.target.closest('button'); if (!b) return;
-      if ('close' in b.dataset) { closeSheet(); return; }
-      const t = { ...currentTheme() }, { pick, pattern, from, to } = b.dataset;
-      if (pick) t.id = pick;
-      if (pick === 'custom' && !t.from) Object.assign(t, OWN_COLORS);
-      if (pattern) t.pattern = pattern;
-      if (from) t.from = from;
-      if (to) t.to = to;
-      db.settings.theme = t;
-      const saved = persist();
-      const top = s.scrollTop, attr = Object.keys(b.dataset)[0], value = b.dataset[attr];
-      applyTheme(); render(); draw(s);
-      s.scrollTop = top;
-      s.querySelector(`[data-${attr}="${value}"]`)?.focus({ preventScroll: true });
-      if (!saved) toast('Could not save: phone storage is full');
-    };
-  });
 }
 
 function categoryForm(existing) {
@@ -2147,96 +2171,90 @@ function trashLabel({ kind, item }) {
   return { emoji, name: item.name, sub };
 }
 
-function trashSheet() {
-  dropExpired();
-  const rows = [
+/** What the page lists, newest first: full copies and single items. */
+function trashRows() {
+  return [
     ...SafetyCopies.all().map(c => ({ at: c.deletedAt, copy: c, emoji: '🗂️', name: c.reason === 'wipe' ? 'All data' : 'Data before a restore', sub: entriesText(list(c.data.entries).length), left: daysLeft(c) })),
     ...db.trash.map(t => ({ at: t.deletedAt, item: t, ...trashLabel(t), left: daysLeft(t) })),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  openSheet(`
-    <h3>Recently deleted</h3>
-    <p class="hint">Deleted items stay here for ${KEEP_DAYS} days. They do not count in your balances or reports, and they are lost if you uninstall the app or clear its storage.</p>
+}
+function trashPage() {
+  dropExpired();
+  const rows = trashRows();
+  return `<div class="card">
+    <p class="small muted" style="margin-top:0">Deleted items stay here for ${KEEP_DAYS} days. They do not count in your balances or reports, and they are lost if you uninstall the app or clear its storage.</p>
     ${rows.length ? `<ul class="list">${rows.map((r, i) => `
       <li><div class="emoji">${esc(r.emoji)}</div>
         <div class="grow"><div class="title entry-name">${esc(r.name)}</div><div class="small muted">${esc(r.sub)}</div>
           <div class="small muted">Deleted ${esc(shortDate(isoDate(new Date(r.at))))} · ${r.left} ${r.left === 1 ? 'day' : 'days'} left</div></div>
-        <button class="btn small secondary" data-restore="${i}" aria-label="Restore ${esc(r.name)}">Restore</button></li>`).join('')}</ul>`
+        <button class="btn small secondary" data-restore="${i}" aria-label="Restore ${esc(r.name)}">Restore</button></li>`).join('')}</ul>
+    <button class="btn danger" data-empty style="margin-top:10px">Delete for good…</button>`
       : '<div class="empty">Nothing here. Anything you delete can be restored from this list.</div>'}
-    <div class="btn-row">${rows.length ? '<button class="btn danger" data-empty>Delete for good…</button>' : ''}<button class="btn secondary" data-close>Close</button></div>`, s => {
-    s.onclick = ev => {
-      const b = ev.target.closest('button'); if (!b) return;
-      if ('close' in b.dataset) closeSheet();
-      else if ('empty' in b.dataset) emptyTrashSheet(rows.length);
-      else if (b.dataset.restore) {
-        const r = rows[Number(b.dataset.restore)];
-        if (r.copy) {
-          if (!confirm(`Bring back this data (${r.sub})? It replaces what is in the app now${hasData(db) ? ', which is then kept here instead' : ''}.`)) return;
-          if (!restoreCopy(r.copy)) return;
-        } else if (restoreFromTrash(r.item)) persist();
-        else { toast('Cannot restore: something it belongs to was deleted for good'); return; }
-        render(); trashSheet(); toast('Restored');
-      }
-    };
-  });
+  </div>`;
+}
+function mountTrashPage(el) {
+  const rows = trashRows();
+  el.onclick = ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if ('empty' in b.dataset) { emptyTrashSheet(rows.length); return; }
+    const r = rows[Number(b.dataset.restore)]; if (!r) return;
+    if (r.copy) {
+      if (!confirm(`Bring back this data (${r.sub})? It replaces what is in the app now${hasData(db) ? ', which is then kept here instead' : ''}.`)) return;
+      if (!restoreCopy(r.copy)) return;
+    } else if (restoreFromTrash(r.item)) persist();
+    else { toast('Cannot restore: something it belongs to was deleted for good'); return; }
+    render(); toast('Restored');
+  };
 }
 
-/** A sheet whose red button only works after typing DELETE. `onConfirm(sheet)` does the deleting. */
-function typeToDelete({ title, body, button, onMount, onCancel, onConfirm }) {
-  openSheet(`
-    <h3>${title}</h3>
-    ${body}
-    <form autocomplete="off">
+/** A form whose red button only works after typing DELETE. mountDeleteForm(el, onConfirm) makes it work. */
+const deleteForm = button => `<form autocomplete="off">
       <div class="field"><label for="d-word">Type DELETE to confirm</label><input id="d-word" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="DELETE"></div>
       <p class="hint bad" id="d-problem" hidden></p>
       <button class="btn danger solid" type="submit" disabled>${button}</button>
-      <div class="btn-row"><button type="button" class="btn secondary" data-close>Cancel</button></div>
-    </form>`, s => {
-    const word = s.querySelector('#d-word'), go = s.querySelector('[type="submit"]');
-    const typed = () => word.value.trim() === 'DELETE';
-    s.oninput = () => { go.disabled = !typed(); };
-    s.onclick = ev => { if (ev.target.closest('[data-close]')) onCancel(); };
-    s.onsubmit = ev => { ev.preventDefault(); if (typed()) onConfirm(s); };
-    onMount && onMount(s);
-  });
+    </form>`;
+function mountDeleteForm(el, onConfirm) {
+  const word = el.querySelector('#d-word'), typed = () => word.value.trim() === 'DELETE';
+  word.oninput = () => { el.querySelector('[type="submit"]').disabled = !typed(); };
+  el.querySelector('form').onsubmit = ev => { ev.preventDefault(); if (typed()) onConfirm(); };
 }
 
 function emptyTrashSheet(n) {
-  typeToDelete({
-    title: 'Delete for good',
-    body: `<p>${n === 1 ? 'The item' : `All ${n} items`} in Recently deleted will be removed now. This cannot be undone.</p>`,
-    button: 'Delete for good',
-    onCancel: trashSheet,
-    onConfirm: () => { db.trash = []; SafetyCopies.set([]); persist(); closeSheet(); render(); toast('Deleted for good'); },
+  openSheet(`${sheetHead('Delete for good')}
+    <p>${n === 1 ? 'The item' : `All ${n} items`} in Recently deleted will be removed now. This cannot be undone.</p>
+    ${deleteForm('Delete for good')}`, s => {
+    s.onclick = ev => { if (ev.target.closest('[data-close]')) closeSheet(); };
+    mountDeleteForm(s, () => { db.trash = []; SafetyCopies.set([]); persist(); closeSheet(); render(); toast('Deleted for good'); });
   });
 }
 
-function wipeSheet() {
-  let fileSaved = false;
+function wipePage() {
   const counts = [[db.accounts, 'account', 'accounts'], [db.entries, 'entry', 'entries'], [db.committees, 'committee', 'committees'], [db.investments, 'investment', 'investments'], [db.recurring, 'recurring entry', 'recurring entries']]
     .filter(([l]) => l.length).map(([l, one, many]) => `${l.length} ${l.length === 1 ? one : many}`).join(', ');
-  typeToDelete({
-    title: 'Delete all data',
-    body: `
-      <p>This removes everything in the app: <b>${counts}</b>, your categories and your theme.${statementMail ? ' The monthly statement email is switched off too, and has to be set up again.' : ''}${driveBackup ? ' The copies in your Google Drive stay there.' : ''}</p>
+  return `<div class="card">
+      <p style="margin-top:0">This removes everything in the app: ${counts ? `<b>${counts}</b>, ` : ''}your categories and your theme.${statementMail ? ' The monthly statement email is switched off too, and has to be set up again.' : ''}${driveBackup ? ' The copies in your Google Drive stay there.' : ''}</p>
       <p class="small muted">A copy is kept in Recently deleted for ${KEEP_DAYS} days. It is lost if you uninstall the app or clear its storage, so save a backup file as well.</p>
-      <button type="button" class="btn secondary" data-savefile style="margin-bottom:14px">Save a backup file first</button>`,
-    button: 'Delete all data',
-    onMount: s => {
-      const save = s.querySelector('[data-savefile]');
-      save.onclick = async () => { if (await saveBackup()) { fileSaved = true; save.textContent = '✓ Backup file saved'; } };
-    },
-    onCancel: () => closeSheet(),
-    onConfirm: s => {
-      const kept = !hasData(db) || SafetyCopies.add(db, 'wipe');
-      if (!kept && !fileSaved) {
-        const p = s.querySelector('#d-problem');
-        p.textContent = 'Nothing was deleted: there is no room on this device to keep a copy. Save a backup file first, then try again.'; p.hidden = false;
-        return;
-      }
-      forgetStatementMail();
-      db = Store.empty(); persist(); applyTheme(); render(); setupForm(true);
-      toast(kept ? 'Deleted. To undo: Settings → Recently deleted' : 'All data deleted');
-    },
+      <button type="button" class="btn secondary" data-savefile style="margin-bottom:14px">Save a backup file first</button>
+      ${deleteForm('Delete all data')}
+    </div>`;
+}
+function mountWipePage(el) {
+  let fileSaved = false;
+  const save = el.querySelector('[data-savefile]');
+  save.onclick = async () => { if (await saveBackup()) { fileSaved = true; save.textContent = '✓ Backup file saved'; } };
+  mountDeleteForm(el, () => {
+    const kept = !hasData(db) || SafetyCopies.add(db, 'wipe');
+    if (!kept && !fileSaved) {
+      const p = el.querySelector('#d-problem');
+      p.textContent = 'Nothing was deleted: there is no room on this device to keep a copy. Save a backup file first, then try again.'; p.hidden = false;
+      return;
+    }
+    forgetStatementMail();
+    db = Store.empty(); persist(); applyTheme();
+    ui.settingsPage = null;
+    if (history.state && history.state.page) history.replaceState({ sheet: true }, ''); // the welcome sheet takes this page's place
+    render(); setupForm(true);
+    toast(kept ? 'Deleted. To undo: Settings → Recently deleted' : 'All data deleted');
   });
 }
 
@@ -2249,7 +2267,7 @@ document.querySelector('.tabs').addEventListener('click', ev => {
 $('#fab').addEventListener('click', () => entryForm(null));
 $('#eye-all').addEventListener('click', () => toggleAmounts());
 $('#back').innerHTML = ICON.chevron;
-$('#back').addEventListener('click', () => showTab(ui.tab));
+$('#back').addEventListener('click', () => (ui.settingsPage ? leaveSettingsPage() : showTab(ui.tab)));
 $('#close-app').innerHTML = ICON.close;
 // Hide every amount again when the app goes to the background.
 document.addEventListener('visibilitychange', () => { if (document.hidden && ui.showAmounts) toggleAmounts(false); });
@@ -2297,8 +2315,6 @@ const VIEW_ACTIONS = {
   setup: () => setupForm(false),
   cat: v => categoryForm(db.categories.find(c => c.id === v)),
   newcat: () => categoryForm(),
-  theme: () => themeForm(),
-  recurring: () => recurringList(),
   zakat: () => openZakat(),
   zakatnext: () => nextZakat(),
   card: v => cardDetail(v),
@@ -2306,7 +2322,6 @@ const VIEW_ACTIONS = {
   lender: v => lenderDetail(v),
   payback: v => entryForm(null, { action: 'payback', personId: v, amount: String(borrowSummary(personById(v)).owed) }),
   lock: v => lockAction(v),
-  budgets: () => budgetForm(),
   comparerate: () => compareRateForm(),
   search: () => openSearch(),
   searchfilter: () => filterSheet(),
@@ -2325,8 +2340,6 @@ const VIEW_ACTIONS = {
   import: () => $('#import-file').click(),
   mailsetup: () => statementForm(),
   mailsample: () => sendSample(),
-  trash: () => trashSheet(),
-  wipe: () => wipeSheet(),
 };
 const VIEW_TARGETS = Object.keys(VIEW_ACTIONS).map(k => `[data-${k}]`).join();
 $('#view').addEventListener('click', ev => {
@@ -2335,7 +2348,11 @@ $('#view').addEventListener('click', ev => {
   if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
-$('#view').addEventListener('input', ev => { if (ev.target.id === 'search-q') searchTyped(ev.target.value); });
+$('#view').addEventListener('input', ev => {
+  if (ev.target.id === 'search-q') searchTyped(ev.target.value);
+  if (SETTINGS_PAGES[ui.settingsPage]?.asks) pageTyped = true;
+  if ('money' in ev.target.dataset) commaInput(ev.target);
+});
 $('#view').addEventListener('change', ev => {
   if (ev.target.id === 'import-file' && ev.target.files[0]) { importBackup(ev.target.files[0]); ev.target.value = ''; }
 });
@@ -2417,7 +2434,8 @@ if (appPlugin) {
   appPlugin.addListener('backButton', () => {
     if (Lock.locked) appPlugin.exitApp();
     else if (!$('#sheet').hidden) askCloseSheet();
-    else if (ui.settingsPage || ui.search) showTab(ui.tab);
+    else if (ui.settingsPage) leaveSettingsPage();
+    else if (ui.search) showTab(ui.tab);
     else if (ui.tab !== 'home') showTab('home');
     else appPlugin.exitApp();
   });

@@ -103,11 +103,9 @@ test('hostile backup: no payload runs on any screen or detail sheet', async () =
     await openSettings(page, 'categories');
     await page.click('[data-cat]'); await assertClean(page, 'category form');
     await page.click('#sheet [data-close]');
-    await page.click('.tabs button[data-tab="settings"]');
-    await page.click('[data-recurring]'); await assertClean(page, 'recurring list');
-    await page.click('#sheet [data-item]'); await assertClean(page, 'recurring confirm');
+    await openSettings(page, 'recurring'); await assertClean(page, 'recurring list');
+    await page.click('#view [data-item]'); await assertClean(page, 'recurring confirm');
     await page.click('#sheet [data-edititem]'); await assertClean(page, 'recurring form');
-    await page.click('#sheet [data-close]'); // back to the list
     await page.click('#sheet [data-close]');
     await openSettings(page, 'accounts');
     await page.click('[data-setup]'); await assertClean(page, 'setup form');

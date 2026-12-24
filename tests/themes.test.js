@@ -2,13 +2,13 @@
 // App themes: picking colours and a pattern, keeping them, and staying readable in light and dark.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, baseData, importFile, teardown, STORE_KEY } = require('./helpers');
+const { openApp, baseData, importFile, teardown, STORE_KEY, openSettings } = require('./helpers');
 
 after(teardown);
 const savedTheme = page => page.evaluate(k => JSON.parse(localStorage.getItem(k)).settings.theme, STORE_KEY);
 const banner = page => page.evaluate(() => getComputedStyle(document.querySelector('.topbar')).backgroundImage);
 const withTheme = theme => { const d = baseData(); d.settings.theme = theme; return d; };
-const openPicker = async page => { await page.click('.tabs button[data-tab="settings"]'); await page.click('#view [data-theme]'); };
+const openPicker = page => openSettings(page, 'theme');
 
 test('picking colours and a pattern applies at once and survives a restart', async () => {
   const { page, context, errors } = await openApp(baseData());
@@ -19,8 +19,8 @@ test('picking colours and a pattern applies at once and survives a restart', asy
     await page.click('[data-pattern="waves"]');
     assert.notEqual(await banner(page), before);
     assert.equal(await page.locator('.topbar').getAttribute('data-pat'), 'waves');
-    await page.click('#sheet [data-close]');
-    assert.match(await page.textContent('#view [data-theme]'), /Ocean · Waves/);
+    await page.click('#back');
+    assert.match(await page.textContent('#view [data-page="theme"]'), /Ocean · Waves/);
     const chosen = await banner(page);
     await page.reload();
     assert.equal(await banner(page), chosen);
@@ -51,6 +51,7 @@ test('"My own" takes two colours and remembers them while another theme is used'
 test('with a theme chosen, only its row in Settings opens the theme picker', async () => {
   const { page, context, errors } = await openApp(withTheme({ id: 'ocean', pattern: 'waves' }));
   try {
+    await page.evaluate(() => { window.__opened = 0; const open = openSettingsPage; VIEW_ACTIONS.page = v => { window.__opened++; open(v); }; });
     for (const tab of ['home', 'history', 'reports', 'invest', 'settings']) {
       await page.click(`.tabs button[data-tab="${tab}"]`);
       // Tap everything that has no action of its own: headings, plain text, card edges, the page itself.
@@ -61,14 +62,14 @@ test('with a theme chosen, only its row in Settings opens the theme picker', asy
           const own = el.closest(names);
           if ((own && view.contains(own)) || el.matches('input')) continue;
           el.click();
-          if (!document.querySelector('#sheet').hidden) return el.outerHTML.slice(0, 80);
+          if (!document.querySelector('#sheet').hidden || window.__opened) return el.outerHTML.slice(0, 80);
         }
         return null;
       });
-      assert.equal(opened, null, `${tab}: a plain tap opened a sheet`);
+      assert.equal(opened, null, `${tab}: a plain tap opened something`);
     }
-    await page.click('#view [data-theme]');
-    assert.equal(await page.textContent('#sheet h3'), 'App theme');
+    await page.click('#view [data-page="theme"]');
+    assert.equal(await page.textContent('#title'), 'App theme');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
