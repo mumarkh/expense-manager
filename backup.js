@@ -98,10 +98,13 @@ async function saveBackup() {
   return saved;
 }
 
-async function saveBackupWeb(json, name) {
+const BACKUP_FILE = { description: 'Expense Manager backup', mime: 'application/json', ext: '.json' };
+
+/** Also saves the monthly report (report-pdf.js), with its own `type`. */
+async function saveBackupWeb(json, name, type = BACKUP_FILE) {
   if (window.showSaveFilePicker) {
     let handle;
-    try { handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Expense Manager backup', accept: { 'application/json': ['.json'] } }] }); }
+    try { handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: type.description, accept: { [type.mime]: [type.ext] } }] }); }
     catch (e) { if (e.name === 'AbortError') return null; } // any other problem: download instead
     if (handle) {
       const out = await handle.createWritable();
@@ -110,7 +113,7 @@ async function saveBackupWeb(json, name) {
     }
   }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' })); a.download = name;
+  a.href = URL.createObjectURL(new Blob([json], { type: type.mime })); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   return { name, where: 'look for it in your downloads', onDevice: true };

@@ -968,7 +968,8 @@ const VIEWS = {
           : '<div class="empty">No expenses in this period.</div>'}
       </div>
       ${f.spent ? `<div class="card"><h2>How you paid</h2>${shareList(byMethod.map(([m, v]) => [esc(METHOD_LABEL[m] || m), v, 'method:' + m]))}</div>
-      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v, 'acc:' + (id ?? '')]))}</div>` : ''}`;
+      <div class="card"><h2>Paid from</h2>${shareList(byAcc.map(([id, v]) => [`${esc(accById(id).emoji)} ${esc(accById(id).name)}`, v, 'acc:' + (id ?? '')]))}</div>` : ''}
+      ${k === 'month' ? reportPdfButton(r) : ''}`;
   },
 
   invest() {
@@ -2075,6 +2076,7 @@ const VIEW_ACTIONS = {
   paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
+  reportpdf: v => exportReport(v),
   export: () => saveBackupFlow(),
   share: () => shareBackup(),
   backuplater: () => backupLater(),
@@ -2088,7 +2090,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-export],[data-share],[data-backuplater],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-reportpdf],[data-export],[data-share],[data-backuplater],[data-import],[data-mailsetup],[data-mailsample],[data-trash],[data-wipe]');
   if (!el || !ev.currentTarget.contains(el)) return; // only what is inside the view, never the page around it
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });

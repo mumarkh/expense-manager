@@ -1,6 +1,6 @@
 // Offline support: cache the app shell, serve it cache-first, refresh in the background.
-const CACHE = 'expense-manager-v24';
-const ASSETS = ['./', 'index.html', 'styles.css', 'recurring.js', 'backup.js', 'app.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'google/monthly-statement.gs', 'manifest.webmanifest',
+const CACHE = 'expense-manager-v25';
+const ASSETS = ['./', 'index.html', 'styles.css', 'recurring.js', 'backup.js', 'app.js', 'statement.js', 'statement-pdf.js', 'report-pdf.js', 'statement-mail.js', 'google/monthly-statement.gs', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
