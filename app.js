@@ -16,6 +16,7 @@
        committee_pay / committee_receive   committee installments and payout -/+account
        invest / divest   money into / out of an investment                   -/+account
    - people, committees, investments, valuations, categories
+   - recurring:   bills, salary and so on that repeat (see recurring.js)
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
    ============================================================ */
@@ -212,6 +213,7 @@ const Store = {
       committees: [],
       investments: [],
       valuations: [],
+      recurring: [],
       settings: { openingDate: today(), setupDone: false, lastAccount: null },
       updatedAt: new Date().toISOString(),
     };
@@ -351,6 +353,7 @@ function sanitize(d, out) {
     if (METHODS.includes(e.method)) r.method = e.method;
     if (SOURCES.includes(e.source)) r.source = e.source;
     if (e.ref != null) r.ref = txt(e.ref, 100);
+    if (e.recurringId != null && isValidDate(e.recurringDue)) { r.recurringId = txt(e.recurringId, 64); r.recurringDue = e.recurringDue; }
     return r;
   }).filter(e => e.amount > 0);
 
@@ -367,6 +370,8 @@ function sanitize(d, out) {
 
   out.valuations = list(d.valuations).filter(v => isValidDate(v.date) && numIn(v.value, 0, MAX_AMOUNT, null) !== null)
     .map(v => ({ id: idOf(v.id), investmentId: txt(v.investmentId, 64), date: v.date, value: round2(Number(v.value)), createdAt: stamp(v.createdAt) }));
+
+  out.recurring = cleanRecurring(d.recurring);
 
   const st = isObj(d.settings) ? d.settings : {};
   out.settings = {
@@ -849,7 +854,7 @@ const VIEWS = {
     const cats = byCategory(month).slice(0, 3);
     const recent = sortNewest(db.entries).slice(0, 6);
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
-    return `${updateCard()}
+    return `${updateCard()}${dueCard()}
       <div class="card money-card">
         <div class="money-label">Your money</div>
         <div class="money-total">${secret(totalInAccounts())}${eyeButton('data-reveal')}</div>
@@ -1027,6 +1032,7 @@ const VIEWS = {
         <div class="row between small" style="margin-top:6px"><span class="muted">Starting balances as of</span><span>${esc(prettyDate(db.settings.openingDate || today()))}</span></div>
         <div class="btn-row"><button class="btn secondary" data-newacct>+ Add account</button><button class="btn secondary" data-setup>Setup again</button></div>
       </div>
+      ${recurringCard()}
       <div class="card">
         <h2>Expense categories</h2>
         <ul class="list">${db.categories.map(c => `
@@ -1341,7 +1347,7 @@ function entryForm(existing, preset = {}) {
         draw(s);
       } else if ('newperson' in b.dataset) { capture(s); st.newPerson = true; draw(s); s.querySelector('#f-newperson')?.focus(); }
       else if ('del' in b.dataset) {
-        if (confirm('Delete this entry?')) { db.entries = db.entries.filter(x => x.id !== existing.id); persist(); closeSheet(); render(); toast('Entry deleted'); }
+        if (confirm('Delete this entry?')) { db.entries = db.entries.filter(x => x.id !== existing.id); undoSettled(existing); persist(); closeSheet(); render(); toast('Entry deleted'); }
       } else if ('close' in b.dataset) closeSheet();
     };
     s.onsubmit = ev => {
@@ -1357,6 +1363,7 @@ function entryForm(existing, preset = {}) {
         createdAt: existing?.createdAt || new Date().toISOString(), origin: existing?.origin || 'manual',
       };
       if (existing?.ref) rec.ref = existing.ref;
+      if (existing?.recurringId) { rec.recurringId = existing.recurringId; rec.recurringDue = existing.recurringDue; }
       if (act.source) rec.source = act.source;
       if (act.method) rec.method = act.method;
       if (act.needs === 'category') rec.categoryId = st.categoryId;
@@ -1593,10 +1600,12 @@ function categoryForm(existing) {
         if (db.categories.length <= 1) { toast('Keep at least one category'); return; }
         if (!confirm(`Delete "${existing.name}"?`)) return;
         db.categories = db.categories.filter(c => c.id !== existing.id);
-        if (used) {
+        const planned = db.recurring.filter(r => r.categoryId === existing.id);
+        if (used || planned.length) {
           let other = db.categories.find(c => c.id === 'other');
           if (!other) { other = { id: 'other', name: 'Other', emoji: '📦', color: '#7a7f8a' }; db.categories.push(other); }
           db.entries.forEach(e => { if (e.type === 'expense' && e.categoryId === existing.id) e.categoryId = other.id; });
+          planned.forEach(r => { r.categoryId = other.id; });
         }
         persist(); closeSheet(); render(); toast('Category deleted');
       }
@@ -1674,7 +1683,7 @@ function committeeForm(existing) {
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) closeSheet();
-      else if ('delcom' in b.dataset && confirm('Delete this committee?')) { db.committees = db.committees.filter(x => x.id !== existing.id); persist(); closeSheet(); render(); }
+      else if ('delcom' in b.dataset && confirm('Delete this committee?')) { db.committees = db.committees.filter(x => x.id !== existing.id); db.recurring = db.recurring.filter(r => r.committeeId !== existing.id); persist(); closeSheet(); render(); }
     };
     s.onsubmit = ev => {
       ev.preventDefault();
@@ -1735,6 +1744,7 @@ function investmentForm(existing) {
       else if ('delinv' in b.dataset && confirm('Delete this investment?')) {
         db.investments = db.investments.filter(i => i.id !== existing.id);
         db.valuations = db.valuations.filter(v => v.investmentId !== existing.id);
+        db.recurring = db.recurring.filter(r => r.investmentId !== existing.id);
         persist(); closeSheet(); render();
       }
     };
@@ -1894,6 +1904,8 @@ const VIEW_ACTIONS = {
   cat: v => categoryForm(db.categories.find(c => c.id === v)),
   newcat: () => categoryForm(),
   theme: () => themeForm(),
+  recurring: () => recurringList(),
+  paid: v => payNow(v),
   update: () => startUpdate(),
   checkupdate: () => checkForUpdate(true),
   export: () => exportBackup(),
@@ -1911,7 +1923,7 @@ $('#view').addEventListener('click', ev => {
   const eye = ev.target.closest('[data-reveal]');
   if (eye) { toggleAmounts(); return; }
   if (ev.target.closest('[data-banks]')) { ui.banksOpen = !ui.banksOpen; render(); return; }
-  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-wipe]');
+  const el = ev.target.closest('[data-edit],[data-spend],[data-seeall],[data-go],[data-accview],[data-histacc],[data-hist],[data-bar],[data-rep],[data-kind],[data-sav],[data-person],[data-com],[data-inv],[data-new],[data-newcom],[data-newinv],[data-acct],[data-newacct],[data-setup],[data-cat],[data-newcat],[data-theme],[data-recurring],[data-paid],[data-update],[data-checkupdate],[data-export],[data-import],[data-mailsetup],[data-mailsample],[data-wipe]');
   if (!el) return;
   for (const [k, fn] of Object.entries(VIEW_ACTIONS)) if (k in el.dataset) { fn(el.dataset[k], el); return; }
 });
@@ -1999,6 +2011,12 @@ if (appPlugin) {
   });
   appPlugin.addListener('resume', onAppResume);
 }
+// Tapping a reminder opens Home, where the item can be confirmed.
+nativePlugin('LocalNotifications')?.addListener('localNotificationActionPerformed', () => { if ($('#sheet').hidden) { ui.tab = 'home'; render(); window.scrollTo(0, 0); } });
+syncReminders();
+// Left open overnight: show what became due today.
+let shownDay = today();
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; syncReminders(); if (shownDay !== today()) { shownDay = today(); render(); } });
 checkForUpdate();
 // The Android app ships its files inside the APK, so it needs no service worker.
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {

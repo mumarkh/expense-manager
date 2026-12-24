@@ -71,6 +71,7 @@ function hostileBackup(p) {
       entry('invest', 50, '2026-12-01', { id: 'x6', accountId: p, investmentId: p, note: p }),
       entry(p, 50, '2026-12-01', { id: 'x7' }),
     ],
+    recurring: [{ id: p, name: p, action: 'sendpay', amount: 50, accountId: p, categoryId: p, committeeId: p, every: p, day: p, month: p, remind: p, next: '2026-12-01', snooze: p, createdAt: p }],
     settings: { openingDate: p, setupDone: true, welcomeSeen: true, lastAccount: p },
     updatedAt: p,
   });
@@ -97,6 +98,11 @@ test('hostile backup: no payload runs on any screen or detail sheet', async () =
     await page.click('[data-acct]'); await assertClean(page, 'account form');
     await page.click('#sheet [data-close]');
     await page.click('[data-cat]'); await assertClean(page, 'category form');
+    await page.click('#sheet [data-close]');
+    await page.click('[data-recurring]'); await assertClean(page, 'recurring list');
+    await page.click('#sheet [data-item]'); await assertClean(page, 'recurring confirm');
+    await page.click('#sheet [data-edititem]'); await assertClean(page, 'recurring form');
+    await page.click('#sheet [data-close]'); // back to the list
     await page.click('#sheet [data-close]');
     await page.click('[data-setup]'); await assertClean(page, 'setup form');
     assert.deepEqual(errors, [], 'no crash for ' + p);
@@ -226,7 +232,7 @@ test('content security policy blocks inline scripts and outside connections', as
 });
 
 test('no third-party code, trackers or remote resources are loaded', () => {
-  for (const f of ['app.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
+  for (const f of ['app.js', 'recurring.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
     const urls = src.match(/https?:\/\/[^\s'")]+/g) || [];
     assert.deepEqual(urls, [], `${f} references outside URLs`);
@@ -247,6 +253,6 @@ test('service worker only caches this site, GET requests, and successful respons
 });
 
 test('no use of eval, new Function, document.write or string timers in the app', () => {
-  const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const app = ['app.js', 'recurring.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
   assert.doesNotMatch(app, /\beval\(|new Function\(|document\.write|setTimeout\(\s*['"`]/);
 });
