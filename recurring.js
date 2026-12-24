@@ -24,6 +24,11 @@ const RECUR_KINDS = [
   { id: 'committee', name: 'Committee', emoji: '🗓️', actions: ['cpay'] },
   { id: 'investment', name: 'Investment', emoji: '📈', actions: ['invest'] },
 ];
+/** Other things with a due date, shown under "Due now" and in the phone reminders. Each function returns
+    [{ name, emoji, date, from: first day to show it, amount: text, attr: what its button does, word: on the button }]. */
+const OTHER_DUES = [];
+const otherDues = () => OTHER_DUES.flatMap(f => f()).sort((a, b) => a.date.localeCompare(b.date));
+
 const RECUR_REMIND = [[0, 'On the day'], [1, '1 day before'], [3, '3 days before']];
 const REMIND_HOUR = 9;
 const recurKind = r => RECUR_KINDS.find(k => k.actions.includes(r.action));
@@ -181,12 +186,18 @@ const recurAmount = r => (r.varies ? 'About ' : '') + money(expectedAmount(r));
 
 /** Home: what to confirm now and what comes next. Empty until something recurring is set up. */
 function dueCard() {
-  const all = activeRecurring(); if (!all.length) return '';
-  const due = all.filter(isDue), next = all[0];
-  // Tapping a row opens the whole list; only its button confirms the payment.
-  if (!due.length) return `<div class="card due-card calm"><ul class="list">${recurRow(next, `Next: ${esc(shortDate(next.next))} · ${recurAmount(next)}`, '<span class="muted">›</span>', 'class="tap" data-recurring')}</ul></div>`;
-  return `<div class="card due-card"><ul class="list">${due.map(r => recurRow(r, `${dueText(r.next)} · ${recurAmount(r)}`,
-    `<button class="btn small" data-paid="${esc(r.id)}" aria-label="${esc(doneWord(r) + ': ' + r.name)}">${doneWord(r)}</button>`, 'class="tap" data-recurring')).join('')}</ul></div>`;
+  const all = activeRecurring(), others = otherDues(); if (!all.length && !others.length) return '';
+  // Tapping a row opens the whole list, or the thing itself; only the button of a recurring entry confirms its payment.
+  const otherRow = (x, sub, right) => `<li class="tap" ${x.attr}><div class="emoji">${esc(x.emoji)}</div>
+    <div class="grow"><div class="title entry-name">${esc(x.name)}</div><div class="small muted">${sub}${x.amount ? ` · ${x.amount}` : ''}</div></div>${right}</li>`;
+  const list = [
+    ...all.map(r => ({ date: r.next, due: isDue(r), html: (sub, right) => recurRow(r, `${sub} · ${recurAmount(r)}`, right, 'class="tap" data-recurring'),
+      button: `<button class="btn small" data-paid="${esc(r.id)}" aria-label="${esc(doneWord(r) + ': ' + r.name)}">${doneWord(r)}</button>` })),
+    ...others.map(x => ({ date: x.date, due: x.from <= today(), html: (sub, right) => otherRow(x, sub, right), button: `<button class="btn small" ${x.attr} aria-label="${esc(x.name)}">${x.word}</button>` })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
+  const due = list.filter(x => x.due), next = list[0];
+  if (!due.length) return `<div class="card due-card calm"><ul class="list">${next.html(`Next: ${esc(shortDate(next.date))}`, '<span class="muted">›</span>')}</ul></div>`;
+  return `<div class="card due-card"><ul class="list">${due.map(x => x.html(dueText(x.date), x.button)).join('')}</ul></div>`;
 }
 
 function recurringList(scroll = 0) {
@@ -416,17 +427,21 @@ function reminderNote() {
 function reminderPlan(now = new Date()) {
   const at = date => { const d = parseDate(date); d.setHours(REMIND_HOUR); return d; };
   const plan = [];
+  const whenDue = (due, day) => {
+    const left = Math.round((parseDate(due) - parseDate(day)) / 86400000);
+    return left < 0 ? `was due ${shortDate(due)}` : left === 0 ? 'is due today' : left === 1 ? 'is due tomorrow' : `is due in ${left} days`;
+  };
   for (const r of activeRecurring()) {
     const n = Math.min(r.every === 'week' ? 6 : 3, timesLeft(r));
     for (let due = r.next, i = 0; i < n; due = nextAfter(r, due), i++) {
       let day = i ? dayBefore(due, r.remind) : showsFrom(r);
       if (at(day) <= now && day < due) day = due; // too late for the early reminder: remind on the day itself
       if (at(day) <= now) continue;
-      const left = Math.round((parseDate(due) - parseDate(day)) / 86400000);
-      const when = left < 0 ? `was due ${shortDate(due)}` : left === 0 ? 'is due today' : left === 1 ? 'is due tomorrow' : `is due in ${left} days`;
-      plan.push({ at: at(day), title: `${r.name} ${when}`, body: 'Open Expense Manager to confirm it.' });
+      plan.push({ at: at(day), title: `${r.name} ${whenDue(due, day)}`, body: 'Open Expense Manager to confirm it.' });
     }
   }
+  for (const x of otherDues()) for (const day of new Set([x.from, x.date]))
+    if (at(day) > now) plan.push({ at: at(day), title: `${x.name}: ${whenDue(x.date, day)}`, body: 'Open Expense Manager to see it.' });
   return plan.sort((a, b) => a.at - b.at).slice(0, 60);
 }
 

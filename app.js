@@ -13,6 +13,8 @@
        transfer          own money moving between accounts (ATM, bank→bank)  -from +to
        lend / repay      money lent to a person and returned                 -/+account
        writeoff          part of a loan that will not come back              (no account)
+       borrow / payback  money borrowed from a person and returned (borrow.js)   +/-account
+       forgiven          borrowed money that need not be paid back   (no account)
        committee_pay / committee_receive   committee installments and payout -/+account
        invest / divest   money into / out of an investment                   -/+account
    - people, committees, investments, valuations, categories
@@ -99,6 +101,7 @@ const ACTIONS = [
   { id: 'salary',   dir: 'in',  label: 'Salary',              emoji: '💼', type: 'income', source: 'salary' },
   { id: 'received', dir: 'in',  label: 'Transfer received',   emoji: '📥', type: 'income', source: 'transfer', kinds: ['bank'] },
   { id: 'repay',    dir: 'in',  label: 'Lent money returned', emoji: '↩️', type: 'repay', needs: 'person' },
+  { id: 'borrow',   dir: 'in',  label: 'Borrowed',            emoji: '🙋', type: 'borrow', needs: 'person' },
   { id: 'cpayout',  dir: 'in',  label: 'Committee payout',    emoji: '🎉', type: 'committee_receive', needs: 'committee' },
   { id: 'divest',   dir: 'in',  label: 'Investment cash-out', emoji: '💵', type: 'divest', needs: 'investment' },
   { id: 'found',    dir: 'in',  label: 'Found / other',       emoji: '🪙', type: 'income', source: 'other', kinds: ['cash'] },
@@ -110,6 +113,7 @@ const ACTIONS = [
   { id: 'sendpay',  dir: 'out', label: 'Transfer: payment or fee', emoji: '📤', type: 'expense', method: 'transfer', needs: 'category', kinds: ['bank'] },
   { id: 'spend',    dir: 'out', label: 'Cash expense',        emoji: '🧾', type: 'expense', method: 'cash', needs: 'category', kinds: ['cash'] },
   { id: 'lend',     dir: 'out', label: 'Lend to someone',     emoji: '🤝', type: 'lend', needs: 'person' },
+  { id: 'payback',  dir: 'out', label: 'Pay back a loan',     emoji: '🤲', type: 'payback', needs: 'person' },
   { id: 'cpay',     dir: 'out', label: 'Committee installment', emoji: '🗓️', type: 'committee_pay', needs: 'committee' },
   { id: 'invest',   dir: 'out', label: 'Invest',              emoji: '📈', type: 'invest', needs: 'investment' },
   { id: 'move',     dir: 'out', label: 'To my other account', emoji: '🔁', type: 'transfer', method: 'own', needs: 'toAccount' },
@@ -340,7 +344,7 @@ function applyTheme() {
    text (and is escaped when shown), numbers must be real numbers in range,
    dates must be real dates, and unknown fields are dropped. */
 
-const ENTRY_TYPES = ['income', 'expense', 'transfer', 'lend', 'repay', 'writeoff', 'committee_pay', 'committee_receive', 'invest', 'divest'];
+const ENTRY_TYPES = ['income', 'expense', 'transfer', 'lend', 'repay', 'writeoff', 'committee_pay', 'committee_receive', 'invest', 'divest', ...BORROW_TYPES];
 const METHODS = ['pos', 'online', 'transfer', 'cash', 'atm', 'own', 'other'];
 const SOURCES = ['salary', 'transfer', 'other'];
 // What can be in "Recently deleted", and the list each kind belongs to.
@@ -410,6 +414,7 @@ function sanitize(d, out) {
     for (const k of ['accountId', 'toAccountId', 'categoryId', 'personId', 'committeeId', 'investmentId']) if (e[k] != null) r[k] = txt(e[k], 64);
     if (METHODS.includes(e.method)) r.method = e.method;
     if (SOURCES.includes(e.source)) r.source = e.source;
+    if (r.type === 'borrow' && isValidDate(e.payBy)) r.payBy = e.payBy;
     if (e.ref != null) r.ref = txt(e.ref, 100);
     if (e.recurringId != null && isValidDate(e.recurringDue)) { r.recurringId = txt(e.recurringId, 64); r.recurringDue = e.recurringDue; }
     return r;
@@ -509,8 +514,8 @@ const comById = id => db.committees.find(c => c.id === id) || { id, name: 'Delet
 const invById = id => db.investments.find(i => i.id === id) || { id, name: 'Deleted investment' };
 const openAccounts = () => db.accounts.filter(a => !a.closed);
 
-const CREDIT_TYPES = ['income', 'repay', 'committee_receive', 'divest'];
-const DEBIT_TYPES = ['expense', 'lend', 'committee_pay', 'invest'];
+const CREDIT_TYPES = ['income', 'borrow', 'repay', 'committee_receive', 'divest'];
+const DEBIT_TYPES = ['expense', 'payback', 'lend', 'committee_pay', 'invest'];
 
 /** How an entry changes the balance of one account. */
 function delta(e, accId) {
@@ -569,14 +574,16 @@ function availableList(a, f, startLabel) {
 
 /** Income, spending and where the savings went, for a list of entries. */
 function flows(list) {
-  const income = byType(list, 'income');
+  const forgiven = byType(list, 'forgiven');
+  const income = byType(list, 'income') + forgiven;
   const spent = byType(list, 'expense');
   const writeoff = byType(list, 'writeoff');
   const lending = byType(list, 'lend') - byType(list, 'repay') - writeoff;
   const committees = byType(list, 'committee_pay') - byType(list, 'committee_receive');
   const invested = byType(list, 'invest') - byType(list, 'divest');
+  const borrowed = byType(list, 'borrow') - byType(list, 'payback') - forgiven; // more or less owed than before
   const saved = income - spent - writeoff;
-  return { income, spent, writeoff, saved, lending, committees, invested, kept: saved - lending - committees - invested };
+  return { income, spent, writeoff, saved, lending, committees, invested, borrowed, kept: saved - lending - committees - invested + borrowed };
 }
 
 function byCategory(list) {
@@ -588,7 +595,7 @@ function byCategory(list) {
 function personSummary(p) {
   const mine = db.entries.filter(e => e.personId === p.id);
   const lent = byType(mine, 'lend'), returned = byType(mine, 'repay'), writtenOff = byType(mine, 'writeoff');
-  return { lent, returned, writtenOff, outstanding: lent - returned - writtenOff, entries: mine };
+  return { lent, returned, writtenOff, outstanding: lent - returned - writtenOff, entries: mine.filter(e => !BORROW_TYPES.includes(e.type)), used: mine.length > 0 };
 }
 
 function committeeSummary(c) {
@@ -629,6 +636,9 @@ function entryTitle(e) {
       : { emoji: '🔁', name: `${accById(e.accountId).name} → ${accById(e.toAccountId).name}` };
     case 'lend': return { emoji: '🤝', name: 'Lent to ' + personById(e.personId).name };
     case 'repay': return { emoji: '↩️', name: 'Returned by ' + personById(e.personId).name };
+    case 'borrow': return { emoji: '🙋', name: 'Borrowed from ' + personById(e.personId).name };
+    case 'payback': return { emoji: '🤲', name: 'Paid back to ' + personById(e.personId).name };
+    case 'forgiven': return { emoji: '🙋', name: 'Let go by ' + personById(e.personId).name };
     case 'writeoff': return { emoji: '✖️', name: 'Written off: ' + personById(e.personId).name };
     case 'committee_pay': return { emoji: '🗓️', name: 'Committee: ' + comById(e.committeeId).name, short: comById(e.committeeId).name, kind: 'Committee installment' };
     case 'committee_receive': return { emoji: '🎉', name: 'Committee payout: ' + comById(e.committeeId).name };
@@ -932,6 +942,7 @@ function savingsBreakdown(f) {
     ${f.committees ? (f.committees > 0 ? row('Into committees', f.committees) : row('Committee payout received', f.committees, 'you pay this back in later installments')) : ''}
     ${f.lending ? row('Lent out (net)', f.lending, f.lending < 0 ? 'more came back than went out' : '') : ''}
     ${f.invested ? row('Into investments', f.invested) : ''}
+    ${f.borrowed ? row(f.borrowed > 0 ? 'Less: borrowed' : 'Loans paid back', -f.borrowed, f.borrowed > 0 ? 'to be paid back later' : '') : ''}
   </ul>`;
 }
 
@@ -1000,7 +1011,7 @@ function savingsReport(kind, r, f, current) {
         ${f.income > 0 ? `<div class="split-text small"><span class="muted">Spent ${spentShare}% of income</span>${f.saved > 0 ? `<b class="saved">Saved ${Math.round((f.saved / f.income) * 100)}%</b>` : ''}</div>`
           : '<div class="split-text small muted">No income in this period.</div>'}
       </div>
-      ${f.saved || f.committees || f.lending || f.invested ? `<div class="card"><h2>Where the savings went</h2>${savingsBreakdown(f)}</div>` : ''}
+      ${f.saved || f.committees || f.lending || f.invested || f.borrowed ? `<div class="card"><h2>Where the savings went</h2>${savingsBreakdown(f)}</div>` : ''}
       <div class="card"><h2>Your money this ${kind}</h2>${availableList(available(r, f), f, `Money at start of ${kind}`)}</div>`;
 }
 
@@ -1071,7 +1082,9 @@ const VIEWS = {
     const month = periodRange('month', new Date()), f = flows(db.entries.filter(e => inRange(e, month)));
     const lend = lendingOutstanding(), com = committeesNet(), inv = investmentsValue(), acc = totalInAccounts();
     const parts = [['Accounts', acc, 'acc'], ['Investments', inv, 'inv'], [com < 0 ? 'Committees, still to pay' : 'Committees', com, 'com'], ['Lent out', lend, 'lend']];
-    const people = db.people.map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
+    const owe = borrowedOutstanding(); // what is owed is taken off, and has no part in the bar
+    if (Math.abs(owe) > 0.5) parts.push(['Borrowed, to pay back', -owe, 'owe']);
+    const people = db.people.filter(p => !isBorrowerOnly(p)).map(p => ({ p, s: personSummary(p) })).sort((a, b) => b.s.outstanding - a.s.outstanding);
     const section = (title, add, rows, none, after = '') => `
       <div class="card section">
         <div class="card-top"><h2>${title}</h2>${add}</div>
@@ -1084,7 +1097,7 @@ const VIEWS = {
     return `
       <div class="card money-card">
         <div class="money-label">What you own (net worth)</div>
-        <div class="money-total">${secret(acc + lend + com + inv)}</div>
+        <div class="money-total">${secret(acc + lend + com + inv - owe)}</div>
         <div class="split" aria-hidden="true">${ui.showAmounts ? parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div class="own-${c}" style="flex:${v}"></div>`).join('') : ''}</div>
         <div class="figures">${parts.map(([name, v, c]) => `<div><div class="label"><i class="own-${c}"></i>${name}</div>${secret(v)}</div>`).join('')}</div>
       </div>
@@ -1102,7 +1115,8 @@ const VIEWS = {
       }), 'No committees yet.')}
       ${section('Lending', '<button class="link-btn" data-new="lend">+ Lend</button>', people.map(({ p, s }) =>
         row(`data-person="${esc(p.id)}"`, '🤝', esc(p.name), `Returned ${secretText(s.returned)} of ${secretText(s.lent)}`,
-          `${secret(s.outstanding)}<div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div>`)), 'No one owes you money.')}`;
+          `${secret(s.outstanding)}<div class="small muted">${s.outstanding > 0.5 ? 'owes you' : 'settled'}</div>`)), 'No one owes you money.')}
+      ${borrowSection(section, row)}`;
   },
 
   settings: () => (ui.settingsPage ? SETTINGS_PAGES[ui.settingsPage].html() : settingsList()),
@@ -1398,11 +1412,12 @@ function defaultAccountId() {
    amount is counted is guessed: a category, and what was received or moved, must be picked. */
 const ENTRY_MODES = {
   spent: { name: 'Spent', actions: ['pos', 'online', 'sendpay', 'spend'] },
-  received: { name: 'Received', ask: 'What did you receive?', missing: 'Choose what you received', actions: ['salary', 'received', 'otherin', 'found', 'repay', 'cpayout', 'divest'] },
-  moved: { name: 'Moved', ask: 'Where did it go? Not counted as spending.', missing: 'Choose where the money went', actions: ['atm', 'move', 'cpay', 'invest', 'lend'] },
+  received: { name: 'Received', ask: 'What did you receive?', missing: 'Choose what you received', actions: ['salary', 'received', 'otherin', 'found', 'repay', 'borrow', 'cpayout', 'divest'] },
+  moved: { name: 'Moved', ask: 'Where did it go? Not counted as spending.', missing: 'Choose where the money went', actions: ['atm', 'move', 'cpay', 'invest', 'lend', 'payback'] },
 };
 const ENTRY_HINT = {
   atm: 'Added to your cash', move: 'Between your own accounts', lend: 'You expect it back',
+  borrow: 'You pay it back, not income', payback: 'Money you had borrowed',
   repay: 'Lowers what they owe you, not income', cpayout: 'Your own money back, not income', divest: 'Your own money back, not income',
 };
 const modeOf = actionId => Object.keys(ENTRY_MODES).find(m => ENTRY_MODES[m].actions.includes(actionId));
@@ -1423,11 +1438,13 @@ const CATS_SHOWN = 7;
 
 function entryForm(existing, preset = {}) {
   if (existing && existing.type === 'writeoff') return writeoffEdit(existing);
+  if (existing && existing.type === 'forgiven') return forgivenEdit(existing);
   const st = existing ? { ...existing, action: actionOf(existing).id, amount: withCommas(String(existing.amount)) }
     : { accountId: defaultAccountId(), action: null, amount: '', date: today(), note: '', ...preset };
   st.amount = withCommas(String(st.amount));
   st.mode = modeOf(st.action) || 'spent';
   st.open = null; // the row whose choices are showing: 'account' or 'method'
+  const payTo = db.people.filter(p => owedPeople().includes(p) || (existing && existing.personId === p.id));
   const cats = categoriesByUse();
   if (st.categoryId && cats.findIndex(c => c.id === st.categoryId) >= CATS_SHOWN) cats.unshift(...cats.splice(cats.findIndex(c => c.id === st.categoryId), 1));
   const usable = list => list.filter(a => !a.closed || a.id === st.accountId || a.id === st.toAccountId);
@@ -1443,7 +1460,7 @@ function entryForm(existing, preset = {}) {
     if (need === 'toAccount') only('toAccountId', usable(db.accounts).filter(a => a.id !== st.accountId));
     if (need === 'committee') only('committeeId', db.committees);
     if (need === 'investment') only('investmentId', db.investments);
-    if (need === 'person' && !st.newPerson) only('personId', db.people);
+    if (need === 'person' && !st.newPerson) only('personId', st.action === 'payback' ? payTo : db.people);
   };
 
   /** The choices that belong to the picked action, shown right under it. */
@@ -1457,10 +1474,11 @@ function entryForm(existing, preset = {}) {
     if (need !== 'person') return '';
     const people = db.people.map(p => ({ id: p.id, name: p.name }));
     if (st.action === 'repay') return pick('Who returned it?', 'personId', people, 'You have not lent money to anyone yet.');
+    if (st.action === 'payback') return pick('Who do you pay back?', 'personId', payTo.map(p => ({ id: p.id, name: p.name })), 'You do not owe anyone money.');
     const typing = st.newPerson || !people.length;
-    return `<div class="field"><label>Who did you lend to?</label>${people.length ? chipRow('personId', people, typing ? null : st.personId) : ''}
+    return `<div class="field"><label>${st.action === 'borrow' ? 'Who did you borrow from?' : 'Who did you lend to?'}</label>${people.length ? chipRow('personId', people, typing ? null : st.personId) : ''}
       ${typing ? `<input id="f-newperson" placeholder="Name of the person" aria-label="Name of the person" maxlength="40" value="${esc(st.newPersonName || '')}" style="margin-top:8px">`
-        : '<button type="button" class="chip" data-newperson style="margin-top:8px">+ Someone new</button>'}</div>`;
+        : '<button type="button" class="chip" data-newperson style="margin-top:8px">+ Someone new</button>'}</div>${st.action === 'borrow' ? payByField(st) : ''}`;
   };
 
   const categoryHtml = () => {
@@ -1512,6 +1530,7 @@ function entryForm(existing, preset = {}) {
     st.amount = s.querySelector('#f-amount')?.value ?? st.amount;
     st.date = s.querySelector('#f-date')?.value || st.date;
     st.note = s.querySelector('#f-note')?.value ?? st.note;
+    const by = s.querySelector('#f-payby'); if (by) st.payBy = by.value;
     const np = s.querySelector('#f-newperson'); if (np) st.newPersonName = np.value;
   };
 
@@ -1557,6 +1576,7 @@ function entryForm(existing, preset = {}) {
       };
       if (existing?.ref) rec.ref = existing.ref;
       if (existing?.recurringId) { rec.recurringId = existing.recurringId; rec.recurringDue = existing.recurringDue; }
+      if (act.id === 'borrow' && isValidDate(st.payBy)) rec.payBy = st.payBy;
       if (act.source) rec.source = act.source;
       if (act.method) rec.method = act.method;
       if (act.needs === 'category') {
@@ -1571,7 +1591,7 @@ function entryForm(existing, preset = {}) {
       if (act.needs === 'investment') { if (!st.investmentId) { toast(db.investments.length ? 'Choose the investment' : 'Create the investment first'); return; } rec.investmentId = st.investmentId; }
       let newPerson = null;
       if (act.needs === 'person') {
-        if (act.id === 'lend' && (st.newPerson || !db.people.length)) {
+        if (['lend', 'borrow'].includes(act.id) && (st.newPerson || !db.people.length)) {
           const name = (st.newPersonName || '').trim();
           if (!name) { toast("Enter the person's name"); return; }
           let p = db.people.find(x => x.name.toLowerCase() === name.toLowerCase());
@@ -1832,7 +1852,7 @@ function personDetail(id, scroll = 0) {
     ${s.writtenOff ? factRow('Written off', money(s.writtenOff)) : ''}
     ${historyList(s.entries)}
     ${s.outstanding > 0.5 ? '<button class="btn danger" data-writeoff style="margin-top:12px">Won\'t come back: write off</button>' : ''}
-    ${!s.entries.length ? '<button class="btn danger" data-delperson>Delete</button>' : ''}
+    ${!s.used ? '<button class="btn danger" data-delperson>Delete</button>' : ''}
     <div class="sheet-foot two">${(s.outstanding > 0.5 ? ['repay', 'lend'] : ['lend', 'repay']).map((a, i) => `<button class="btn ${i ? 'secondary' : ''}" data-act="${a}">${a === 'lend' ? 'Lend more' : 'Money returned'}</button>`).join('')}</div>`, el => {
     el.scrollTop = scroll;
     openedDetail = () => personDetail(id, el.scrollTop);
@@ -2260,6 +2280,8 @@ const VIEW_ACTIONS = {
   newcat: () => categoryForm(),
   theme: () => themeForm(),
   recurring: () => recurringList(),
+  lender: v => lenderDetail(v),
+  payback: v => entryForm(null, { action: 'payback', personId: v, amount: String(borrowSummary(personById(v)).owed) }),
   lock: v => lockAction(v),
   budgets: () => budgetForm(),
   comparerate: () => compareRateForm(),

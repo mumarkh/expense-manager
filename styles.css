@@ -425,6 +425,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .own-inv, .split > .own-inv { background: #4f7cff; }
 .own-com, .split > .own-com { background: #d4a017; }
 .own-lend, .split > .own-lend { background: #8e5cd9; }
+.own-owe { background: var(--danger); }
 
 /* Committee, person and investment pages, and the forms behind them */
 .sheet-head .link-btn { padding: 0 8px; }
