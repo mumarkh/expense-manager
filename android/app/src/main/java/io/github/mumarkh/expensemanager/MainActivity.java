@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class); // in-app updates, see AppUpdaterPlugin
         registerPlugin(BackupFilePlugin.class); // Save backup, see BackupFilePlugin
+        registerPlugin(AppLockPlugin.class); // App lock, see AppLockPlugin
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }
