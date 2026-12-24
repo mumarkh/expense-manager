@@ -760,7 +760,7 @@ function compareSpending(kind, anchor) {
   const name = x => kind === 'week' ? x.label : kind === 'year' ? x.label : MONTHS_FULL[x.start.getMonth()] + (y === py ? '' : ' ' + x.start.getFullYear());
   return { r, prev, upTo, prevUpTo, current, from, spent, prevSpent, fair, diff: spent - prevSpent,
     partial: !fair && from > prev.start && spentIn(prev) > 0,
-    perDay: perDay(upTo), prevPerDay: perDay(fair ? prevUpTo : prev),
+    days: daysIn(tracked(upTo)), perDay: perDay(upTo), prevPerDay: perDay(fair ? prevUpTo : prev),
     name: name(r), prevName: kind === 'week' ? (current ? 'last week' : 'the week before') : name(prev) };
 }
 
@@ -971,13 +971,18 @@ function monthCard(r, f, cats) {
     : `<b class="saved">Saved ${money(f.saved)}</b>`;
   return `<div class="card" id="month-card">
         <div class="card-top"><h2>${esc(r.label)}</h2><button class="link-btn" data-seeall>Full report ›</button></div>
-        <div class="small muted">Spent so far</div>
-        <div class="big-figure">${money(f.spent)}</div>
+        ${spentHead('Spent so far', f.spent, compareSpending('month', r.start))}
         ${incomeBar(f)}
         <div class="split-text small"><span class="muted">${f.income > 0 ? `of ${money(f.income)} income` : 'No income recorded yet'}</span>${f.income > 0 || f.saved < 0 ? right : ''}</div>
         ${cats.length ? `<div class="form-label area-label">Biggest areas</div><ul class="list">${cats.slice(0, 3).map(c => areaRow(c, f.spent, 'data-period="home"')).join('')}</ul>`
           : '<div class="empty">No expenses yet this month.<br>Tap <b>+</b> to add one.</div>'}
       </div>`;
+}
+/** The total spent and, next to it, the average per day: up to today, and from the day tracking started if that is later. */
+function spentHead(label, total, c) {
+  const avg = c.perDay > 0 && c.days > 1 ? `<div class="per-day"><div class="small muted">Average per day</div><b>${money(c.perDay)}</b>
+          <div class="small muted">${c.days} days${c.from > c.r.start ? ` since ${esc(shortDate(isoDate(c.from)))}` : ''}</div></div>` : '';
+  return `<div class="spent-head"><div><div class="small muted">${label}</div><div class="big-figure">${money(total)}</div></div>${avg}</div>`;
 }
 /** One category with its amount and its share of `total`; tapping it lists the expenses. */
 const areaRow = ({ id, cat, amount }, total, attrs = '') => `
@@ -1014,8 +1019,7 @@ function spendingReport(items, c) {
     return row('acc:' + id, `${a.emoji} ${a.name}`, methods.length === 1 && methods[0][0] === 'cash' ? '' : names.join(' · '), amount);
   };
   return `<div class="card" id="where-money">
-        <div class="small muted">${c.current ? 'Spent so far' : 'Spent'}</div>
-        <div class="big-figure">${money(total)}</div>
+        ${spentHead(c.current ? 'Spent so far' : 'Spent', total, c)}
         ${change ? `<div class="small ${diffCls(c.diff)}">${esc(change)}</div>` : ''}
         <ul class="list areas">${cats.map(x => areaRow(x, total)).join('')}</ul>
       </div>
@@ -1075,7 +1079,7 @@ const VIEWS = {
       const list = groups.get(date), open = isOpen(date), { in: got, out, card } = st.days.get(date);
       const moved = got || out || card ? 0 : sum(list.filter(e => e.type === 'transfer'));
       const totals = [out && `<span>Out ${money(out)}</span>`, card && `<span>Card ${money(card)}</span>`, got && `<span class="good">In ${money(got)}</span>`, moved && `<span>Moved ${money(moved)}</span>`].filter(Boolean).join(' ');
-      return `<section class="day ${open ? 'open' : ''}"><h2><button type="button" class="day-line" data-day="${esc(date)}" aria-expanded="${open}">
+      return `<section class="card day ${open ? 'open' : ''}"><h2><button type="button" class="day-line" data-day="${esc(date)}" aria-expanded="${open}">
           <span class="grow"><span class="day-date">${esc(prettyDate(date).replace(/ \d{4}$/, ''))}</span> <span class="day-count">${entriesText(list.length)}</span></span>
           <span class="day-total">${totals}</span><span class="chev muted">${ICON.chevron}</span></button></h2>
         ${open ? `<ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul>` : ''}</section>`;
@@ -1093,7 +1097,7 @@ const VIEWS = {
         </div>` : `<div class="empty">You started tracking on ${esc(prettyDate(st.startDate))}, so there is no balance for this month.</div>`}
       </div>
       ${items.length ? `${dates.length > 1 ? `<div class="days-head"><span class="muted">${dates.length} days with entries</span><button type="button" class="link-btn" data-alldays="${allOpen ? 'close' : 'open'}">${allOpen ? 'Close all' : 'Open all'}</button></div>` : ''}
-      <div class="card days">${dates.map(day).join('')}</div>` : '<div class="empty">No entries in this month.</div>'}`;
+      <div class="days">${dates.map(day).join('')}</div>` : '<div class="empty">No entries in this month.</div>'}`;
   },
 
   reports() {

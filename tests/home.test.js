@@ -12,6 +12,7 @@ const spend = (amount, categoryId) => entry('expense', amount, first, { action: 
 const salary = amount => entry('income', amount, first, { action: 'salary', source: 'salary', accountId: 'hbl' });
 const card = async entries => {
   const { page, context, errors } = await openApp(baseData({ entries }));
+  await page.evaluate(() => document.querySelector('.per-day')?.remove()); // depends on today's date; tested with a fixed one in reports-savings
   const text = (await page.innerText('#month-card')).replace(/\s+/g, ' ');
   const bar = await page.$$eval('#month-card .split > div', els => els.map(e => Math.round(parseFloat(e.style.flexGrow))));
   await context.close();

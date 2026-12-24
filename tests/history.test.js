@@ -78,6 +78,12 @@ test('each day is a heading that opens and closes; the newest starts open', asyn
   assert.match(await head(2).innerText(), /2 entries\s+Out Rs 300/, 'a closed day still shows its total');
   assert.match(await head(1).innerText(), /Moved Rs 700/, 'money moved between your own accounts is neither in nor out');
 
+  const looks = await page.evaluate(() => { const bg = e => getComputedStyle(e).backgroundColor;
+    return { heads: [...document.querySelectorAll('#view button.day-line')].map(bg), entries: bg(document.querySelector('#view .day.open')), cards: document.querySelectorAll('#view .card.day').length }; });
+  assert.equal(new Set(looks.heads).size, 1, 'open and closed days have the same coloured heading');
+  assert.notEqual(looks.heads[0], looks.entries, 'which entries do not have');
+  assert.equal(looks.cards, 3, 'each day is its own card');
+
   await head(2).click();
   assert.equal(await head(2).getAttribute('aria-expanded'), 'true');
   assert.ok(await head(2).evaluate(b => b === document.activeElement), 'the keyboard stays on the heading');
