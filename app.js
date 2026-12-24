@@ -1705,22 +1705,25 @@ function setupForm(firstRun) {
   const rows = moneyAccounts().filter(a => !a.closed).map(a => ({ id: a.id, name: a.name, kind: a.kind, opening: a.opening || '' }));
   if (!rows.some(r => r.kind === 'bank')) rows.unshift({ name: '', kind: 'bank', opening: '' });
   let date = db.settings.openingDate || today();
+  // The boxes hold the balance of the day tracking started, so they are named after that day.
+  const balanceLabel = () => (date === today() ? 'Balance today' : isValidDate(date) ? `On ${fullDate(date)}` : 'Starting balance');
   const draw = s => {
     s.innerHTML = `
-      <h3>${firstRun ? 'Welcome! Add your accounts' : 'Your accounts and starting balances'}</h3>
-      <p class="hint" style="margin-top:0">Add each real bank account with the balance it has today, and the cash you have in hand. Every entry after this keeps these balances up to date.</p>
+      ${firstRun ? '<h3>Welcome! Add your accounts</h3>' : sheetHead('Starting balances')}
+      <p class="hint" style="margin-top:0">${firstRun ? 'Add each real bank account with the balance it has today, and the cash you have in hand. Every entry after this keeps these balances up to date.'
+    : "What each account held on the day you started tracking. Today's balance is worked out from your entries."}</p>
       <form autocomplete="off">
         ${rows.map((r, i) => `
           <div class="row" style="align-items:flex-end">
             <div class="field grow"><label>${r.kind === 'cash' ? '💵 Cash' : '🏦 Bank account ' + (rows.slice(0, i + 1).filter(x => x.kind === 'bank').length)}</label>
               <input data-i="${i}" data-k="name" value="${esc(r.name)}" placeholder="${r.kind === 'cash' ? 'CASH' : 'e.g. Bank Alfalah'}" maxlength="30"></div>
-            <div class="field" style="width:38%"><label>Balance today</label><input data-i="${i}" data-k="opening" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(r.opening)))}"></div>
+            <div class="field" style="width:38%"><label data-asof for="s-open-${i}">${balanceLabel()}</label><input id="s-open-${i}" data-i="${i}" data-k="opening" data-money inputmode="decimal" placeholder="Rs 0" value="${esc(withCommas(String(r.opening)))}"></div>
             ${r.kind === 'bank' && !r.id && rows.filter(x => x.kind === 'bank').length > 1 ? `<button type="button" class="btn small danger" data-rm="${i}" style="margin-bottom:12px" aria-label="Remove">✕</button>` : ''}
           </div>`).join('')}
         <button type="button" class="btn secondary" data-addbank style="margin-bottom:12px">+ Add another bank account</button>
-        <div class="field"><label for="s-date">Balances are as of</label><input type="date" id="s-date" value="${esc(date)}"></div>
-        <button class="btn" type="submit">Save</button>
-        <div class="btn-row"><button type="button" class="btn secondary" data-close>${firstRun ? 'Skip for now' : 'Cancel'}</button></div>
+        <div class="field"><label for="s-date">${firstRun ? 'Balances are as of' : 'Started tracking on'}</label><input type="date" id="s-date" value="${esc(date)}"></div>
+        ${firstRun ? '<button class="btn" type="submit">Save</button><div class="btn-row"><button type="button" class="btn secondary" data-close>Skip for now</button></div>'
+    : '<div class="sheet-foot"><button class="btn" type="submit">Save</button></div>'}
       </form>`;
   };
   const capture = s => {
@@ -1729,11 +1732,12 @@ function setupForm(firstRun) {
   };
   openSheet('', s => {
     draw(s);
+    s.oninput = ev => { if (ev.target.id === 's-date') { capture(s); s.querySelectorAll('[data-asof]').forEach(l => { l.textContent = balanceLabel(); }); } };
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('addbank' in b.dataset) { capture(s); const at = rows.findIndex(r => r.kind === 'cash'); rows.splice(at < 0 ? rows.length : at, 0, { name: '', kind: 'bank', opening: '' }); draw(s); }
       else if (b.dataset.rm) { capture(s); rows.splice(+b.dataset.rm, 1); draw(s); }
-      else if ('close' in b.dataset) { if (firstRun) { db.settings.setupDone = true; persist(); } closeSheet(); render(); }
+      else if ('close' in b.dataset) { if (!firstRun) { askCloseSheet(); return; } db.settings.setupDone = true; persist(); closeSheet(); render(); }
     };
     s.onsubmit = ev => {
       ev.preventDefault();

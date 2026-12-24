@@ -2,7 +2,7 @@
 // Settings: a short list of rows with their current state, and a page behind each longer subject.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, baseData, openSettings, teardown } = require('./helpers');
+const { openApp, baseData, entry, openSettings, teardown } = require('./helpers');
 
 after(teardown);
 
@@ -140,4 +140,25 @@ test('Android back button: form, then page, then Home, then out', async () => {
   await back(); assert.equal(await page.evaluate(() => window.__left), true);
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('starting balances are named after the day tracking started, and today only on the first run', async () => {
+  const { page, context, errors } = await openApp(baseData({ entries: [entry('expense', 30000, '2026-02-01', { accountId: 'hbl', categoryId: 'home', method: 'pos', action: 'pos' })] }));
+  await openSettings(page, 'accounts'); await page.click('[data-setup]');
+  const labels = () => page.$$eval('#sheet [data-asof]', l => l.map(x => x.textContent));
+  assert.deepEqual(await labels(), ['On 1 Jan 2026', 'On 1 Jan 2026']);
+  assert.match(await page.innerText('#sheet'), /Today's balance is worked out from your entries/);
+  assert.equal(await page.inputValue('#sheet [data-k="opening"]'), '100,000', 'the starting balance, not the 70,000 there now');
+  await page.fill('#s-date', '2026-01-15');
+  assert.equal((await labels())[0], 'On 15 Jan 2026');
+  await page.click('#sheet [type=submit]');
+  assert.equal(await page.evaluate(() => accountBalance('hbl')), 70000);
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  const first = await openApp();
+  await first.page.click('[data-skip]');
+  await first.page.waitForSelector('#sheet [data-asof]');
+  assert.equal(await first.page.textContent('#sheet [data-asof]'), 'Balance today');
+  await first.context.close();
 });
