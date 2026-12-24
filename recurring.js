@@ -235,9 +235,9 @@ function recurringList(scroll = 0) {
 
 function recurringConfirm(id) {
   const r = db.recurring.find(x => x.id === id); if (!r) return;
-  const accs = openAccounts(), kind = recurKind(r).id, last = lastConfirmed(r), out = recurOut(r);
+  const kind = recurKind(r).id, accs = openAccounts().filter(a => kind === 'expense' || !isCard(a)), last = lastConfirmed(r), out = recurOut(r);
   const over = timesLeft(r) <= 0, ok = targetExists(r) && !over && accs.length;
-  let accountId = accs.some(a => a.id === r.accountId) ? r.accountId : defaultAccountId();
+  let accountId = accs.some(a => a.id === r.accountId) ? r.accountId : accs.find(a => a.id === defaultAccountId())?.id || accs[0]?.id;
   const word = doneWord(r);
   openSheet(`
     <div class="row between"><h3 style="margin:0">${esc(recurEmoji(r))} ${esc(r.name)}</h3><button type="button" class="btn small secondary" data-edititem>Edit</button></div>
@@ -307,7 +307,9 @@ function recurringForm(existing) {
   };
 
   const draw = s => {
-    const accs = db.accounts.filter(a => !a.closed || a.id === st.accountId), acc = accById(st.accountId);
+    const accs = db.accounts.filter(a => (!a.closed || a.id === st.accountId) && (st.kind === 'expense' || !isCard(a)));
+    if (!accs.some(a => a.id === st.accountId)) st.accountId = accs[0]?.id;
+    const acc = accById(st.accountId);
     st.action = actionFor(st.action, acc);
     if (!db.committees.some(c => c.id === st.committeeId)) st.committeeId = db.committees[0]?.id;
     if (!db.investments.some(i => i.id === st.investmentId)) st.investmentId = db.investments[0]?.id;

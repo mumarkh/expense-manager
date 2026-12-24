@@ -11,14 +11,14 @@ function monthStatement(ym) {
   const all = statement(r, 'all');
   const oldestFirst = list => sortNewest(list).reverse();
 
-  const accounts = db.accounts.map(a => {
+  const accounts = moneyAccounts().map(a => {
     const s = statement(r, a.id);
     const rows = oldestFirst(s.items).map(e => ({ e, change: delta(e, a.id) })).filter(x => x.change);
     return { account: a, opening: s.opening, moneyIn: s.moneyIn, moneyOut: s.moneyOut, closing: s.closing, rows };
   }).filter(a => a.rows.length || Math.round(a.opening) || !a.account.closed);
 
   // Moving money between own accounts shows in both accounts but is neither money in nor out overall.
-  const ownTransfers = byType(all.items, 'transfer');
+  const ownTransfers = byType(all.items.filter(e => !isCard(accById(e.accountId)) && !isCard(accById(e.toAccountId))), 'transfer');
 
   const investments = db.investments.map(i => {
     const x = investmentState(i, to);
@@ -57,6 +57,8 @@ function statementLayout(s, { email = '', soFar = false } = {}) {
     rows: [...s.accounts.map(a => row(accName(a.account), signed(a.opening), amt(a.moneyIn), amt(a.moneyOut), { text: signed(a.closing), bold: true })),
       ...(s.ownTransfers ? [row(muted('Less: moved between own accounts'), '', muted('-' + own), muted('-' + own), '')] : []),
       total('Total', signed(s.all.opening), amt(s.all.moneyIn), amt(s.all.moneyOut), signed(s.all.closing))] }];
+
+  sections.push(...cardSection(s.r, amt));
 
   const f = s.flows;
   if (f.spent) sections.push({ title: 'Where your money went', note: `Total spent ${amt(f.spent)}`,

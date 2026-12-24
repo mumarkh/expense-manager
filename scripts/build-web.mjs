@@ -2,7 +2,7 @@
 // The web app itself has no build step; this only picks the files the app needs.
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 
-const FILES = ['index.html', 'app.js', 'recurring.js', 'backup.js', 'borrow.js', 'lock.js', 'drive-backup.js', 'search.js', 'returns.js', 'budgets.js', 'statement.js', 'statement-pdf.js', 'report-pdf.js', 'statement-mail.js', 'google', 'styles.css', 'manifest.webmanifest', 'sw.js', 'icons'];
+const FILES = ['index.html', 'app.js', 'recurring.js', 'backup.js', 'cards.js', 'borrow.js', 'lock.js', 'drive-backup.js', 'search.js', 'returns.js', 'budgets.js', 'statement.js', 'statement-pdf.js', 'report-pdf.js', 'statement-mail.js', 'google', 'styles.css', 'manifest.webmanifest', 'sw.js', 'icons'];
 rmSync('www', { recursive: true, force: true });
 mkdirSync('www');
 for (const f of FILES) cpSync(f, `www/${f}`, { recursive: true });
