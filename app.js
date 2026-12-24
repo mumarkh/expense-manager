@@ -628,29 +628,23 @@ function entryTitle(e) {
     case 'lend': return { emoji: '🤝', name: 'Lent to ' + personById(e.personId).name };
     case 'repay': return { emoji: '↩️', name: 'Returned by ' + personById(e.personId).name };
     case 'writeoff': return { emoji: '✖️', name: 'Written off: ' + personById(e.personId).name };
-    case 'committee_pay': return { emoji: '🗓️', name: 'Committee: ' + comById(e.committeeId).name };
+    case 'committee_pay': return { emoji: '🗓️', name: 'Committee: ' + comById(e.committeeId).name, short: comById(e.committeeId).name, kind: 'Committee installment' };
     case 'committee_receive': return { emoji: '🎉', name: 'Committee payout: ' + comById(e.committeeId).name };
-    case 'invest': return { emoji: '📈', name: 'Invested: ' + invById(e.investmentId).name };
+    case 'invest': return { emoji: '📈', name: 'Invested: ' + invById(e.investmentId).name, short: invById(e.investmentId).name, kind: 'Invested' };
     case 'divest': return { emoji: '💵', name: 'Cashed out: ' + invById(e.investmentId).name };
     default: return { emoji: '❔', name: e.type };
   }
 }
-function entrySub(e, lead) {
+/** The small line under an entry's name: what it was, the account, and the date where no day heading shows it. */
+function entrySub(e, lead, dated) {
   const parts = lead ? [lead] : [];
   if (e.type === 'transfer' && e.method === 'atm') parts.push(`${accById(e.accountId).name} → ${accById(e.toAccountId).name}`);
   else if (e.accountId && e.type !== 'transfer') parts.push(accById(e.accountId).name);
-  if (e.type === 'expense' && e.method && e.method !== 'cash') parts.push(METHOD_LABEL[e.method]);
-  if (!lead) parts.push(shortDate(e.date));
+  if (dated) parts.push(shortDate(e.date));
   return parts.join(' · ');
 }
-/** Date heading for a day's entries, with that day's money in and out. */
-function dayHead(date, inAmt, outAmt) {
-  const parts = [];
-  if (inAmt) parts.push(`<span class="good">In ${money(inAmt)}</span>`);
-  if (outAmt) parts.push(`<span>Out ${money(outAmt)}</span>`);
-  if (!inAmt && !outAmt) parts.push('<span>Between your accounts</span>');
-  return `<div class="day-head"><span>${esc(prettyDate(date))}</span><span class="day-total">${parts.join('<span aria-hidden="true"> · </span>')}</span></div>`;
-}
+/** Date heading in a list of expenses, with what was spent that day. */
+const dayHead = (date, spent) => `<div class="day-head"><span>${esc(prettyDate(date))}</span><span class="day-total">Out ${money(spent)}</span></div>`;
 
 /**
  * A bank-statement view of month `r` for one account (or 'all'): opening balance, money in, money out, closing balance,
@@ -680,19 +674,16 @@ function statement(r, acc) {
     openedMidMonth: started && startDate > from, startDate, current: today() >= from && today() < to, lastDay };
 }
 
-function entryRow(e, accId) {
+/** One entry in a list: signed as it changed one account (`accId`) or all your accounts together. */
+function entryRow(e, accId, dated = false) {
   const t = entryTitle(e);
   const note = (e.note || '').trim(); // the description leads; the category drops to the small line
-  let d, cls;
-  if (accId) { d = delta(e, accId); cls = d > 0 ? 'good' : ''; }
-  else if (e.type === 'income') { d = e.amount; cls = 'good'; }
-  else if (e.type === 'expense') { d = -e.amount; cls = ''; }
-  else { d = 0; cls = 'muted'; }
-  const txt = d > 0 ? '+' + money(d) : d < 0 ? '-' + money(-d) : money(e.amount);
+  const d = accId ? delta(e, accId) : netChange(e);
+  const sub = entrySub(e, note ? t.name : t.kind, dated);
   return `<li class="tap" data-edit="${esc(e.id)}">
     <div class="emoji">${esc(t.emoji)}</div>
-    <div class="grow"><div class="title entry-name">${esc(note || t.name)}</div><div class="small muted title">${esc(entrySub(e, note ? t.name : ''))}</div></div>
-    <span class="amt ${cls}">${txt}</span></li>`;
+    <div class="grow"><div class="entry-name">${esc(note || t.short || t.name)}</div>${sub ? `<div class="small muted">${esc(sub)}</div>` : ''}</div>
+    <span class="amt ${d > 0 ? 'good' : d < 0 ? '' : 'muted'}">${d ? (d > 0 ? '+' : '−') + money(Math.abs(d)) : money(e.amount)}</span></li>`;
 }
 const sortNewest = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
@@ -961,7 +952,7 @@ const VIEWS = {
       ${monthCard(r, f, byCategory(month))}
       <div class="card">
         <div class="card-top"><h2>Recent</h2>${recent.length ? '<button class="link-btn" data-go="history">See all ›</button>' : ''}</div>
-        ${recent.length ? `<ul class="list recent">${recent.map(e => entryRow(e)).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
+        ${recent.length ? `<ul class="list">${recent.map(e => entryRow(e)).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
       </div>`;
   },
 
@@ -972,23 +963,27 @@ const VIEWS = {
     const items = sortNewest(st.items);
     const groups = new Map();
     for (const e of items) { if (!groups.has(e.date)) groups.set(e.date, []); groups.get(e.date).push(e); }
-    const shortDate = d => { const [y, m, day] = d.split('-').map(Number); return `${day} ${MONTHS[m - 1]}`; };
-    const line = (label, value, cls = '') => `<li class="${cls}"><div class="grow">${label}</div>${value}</li>`;
+    const box = (label, value) => `<div><div class="label">${label}</div>${value}</div>`;
+    // Later months open only when something is already recorded there.
+    const next = isoDate(r.end), hasLater = next <= today() || db.entries.some(e => e.date >= next);
+    const day = ([date, list]) => {
+      const { in: got, out } = st.days.get(date);
+      const totals = [got && `<span class="good">In ${money(got)}</span>`, out && `<span>Out ${money(out)}</span>`].filter(Boolean).join(' · ');
+      return `<div class="day-line"><span>${esc(prettyDate(date).replace(/ \d{4}$/, ''))}</span>${list.length > 1 && totals ? `<span class="day-total">${totals}</span>` : ''}</div>
+        <ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul>`;
+    };
     return `
-      <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '📋' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}">${esc(a.emoji)} ${esc(a.name)}</button>`).join('')}</div>
-      <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month">›</button></div>
+      <div class="chips scroll">${[{ id: 'all', name: 'All', emoji: '' }, ...db.accounts].map(a => `<button class="chip ${a.id === acc ? 'active' : ''}" data-histacc="${esc(a.id)}" aria-pressed="${a.id === acc}">${esc(a.emoji)} ${esc(a.name)}</button>`).join('')}</div>
+      <div class="period-nav"><button data-hist="-1" aria-label="Previous month">‹</button><strong>${esc(r.label)}</strong><button data-hist="1" aria-label="Next month" ${hasLater ? '' : 'disabled'}>›</button></div>
       <div class="card statement">
-        ${st.started || st.opening ? `<ul class="list">
-          ${line(`Opening balance<div class="small muted">${st.openedMidMonth ? `starting balance on ${esc(shortDate(st.startDate))}` : `on 1 ${esc(MONTHS[r.start.getMonth()])}`}</div>`, secret(st.opening))}
-          ${line('+ Money in', `<span class="amt good">${money(st.moneyIn)}</span>`)}
-          ${line(`− Money out${st.spent ? `<div class="small muted">${money(st.spent)} of it on expenses</div>` : ''}`, `<span class="amt">${money(st.moneyOut)}</span>`)}
-          ${line(`<b>Closing balance</b><div class="small muted">${st.current ? 'so far this month' : `on ${esc(shortDate(st.lastDay))}`}</div>`, secret(st.closing), 'total')}
-        </ul>` : `<div class="empty">You started tracking on ${esc(prettyDate(st.startDate))}, so there is no balance for this month.</div>`}
+        ${st.started || st.opening ? `<div class="figures">
+          ${box(`Opening, ${esc(shortDate(st.openedMidMonth ? st.startDate : isoDate(r.start)))}`, secret(st.opening))}
+          ${box(`Closing, ${st.current ? 'so far' : esc(shortDate(st.lastDay))}`, secret(st.closing))}
+          ${box('Money in', `<span class="amt good">${st.moneyIn ? '+' : ''}${money(st.moneyIn)}</span>`)}
+          ${box('Money out', `<span class="amt">${st.moneyOut ? '−' : ''}${money(st.moneyOut)}</span>`)}
+        </div>` : `<div class="empty">You started tracking on ${esc(prettyDate(st.startDate))}, so there is no balance for this month.</div>`}
       </div>
-      ${items.length ? [...groups.entries()].map(([date, list]) => `
-        ${dayHead(date, st.days.get(date).in, st.days.get(date).out)}
-        <div class="card" style="padding:4px 14px"><ul class="list">${list.map(e => entryRow(e, acc === 'all' ? null : acc)).join('')}</ul></div>`).join('')
-        : '<div class="empty">No entries in this month.</div>'}`;
+      ${items.length ? `<div class="card days">${[...groups.entries()].map(day).join('')}</div>` : '<div class="empty">No entries in this month.</div>'}`;
   },
 
   reports() {
@@ -1361,7 +1356,7 @@ function spendDetail(q) {
     </div>
     ${months}
     ${items.length ? [...groups.entries()].map(([date, list]) => `
-      ${dayHead(date, 0, sum(list), 'Spent')}
+      ${dayHead(date, sum(list))}
       <ul class="list">${list.map(e => entryRow(e)).join('')}</ul>`).join('')
       : '<div class="empty">No expenses here any more.</div>'}
     <div class="btn-row"><button class="btn secondary" data-close>Close</button></div>`, s => {
@@ -1811,7 +1806,7 @@ function categoryForm(existing) {
 }
 
 function historyList(entries, accId) {
-  return entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, accId)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>';
+  return entries.length ? `<ul class="list">${sortNewest(entries).map(e => entryRow(e, accId, true)).join('')}</ul>` : '<div class="empty">Nothing yet.</div>';
 }
 
 function personDetail(id, scroll = 0) {
@@ -2239,7 +2234,7 @@ const VIEW_ACTIONS = {
   seeall: () => { ui.reportBar = null; ui.reportKind = 'month'; ui.reportAnchor = new Date(); ui.tab = 'reports'; render(); window.scrollTo(0, 0); },
   go: v => showTab(v),
   accview: v => { ui.historyAcc = v; ui.historyAnchor = new Date(); ui.tab = 'history'; render(); window.scrollTo(0, 0); },
-  histacc: v => { ui.historyAcc = v; render(); },
+  histacc: v => { ui.historyAcc = v; render(); $('#view .chip.active').scrollIntoView({ block: 'nearest', inline: 'center' }); },
   hist: v => { ui.historyAnchor = shiftAnchor('month', ui.historyAnchor, Number(v)); render(); },
   bar: v => { ui.reportBar = Number(v); render(); $(`#view [data-bar="${ui.reportBar}"]`)?.focus({ preventScroll: true }); },
   rep: v => { ui.reportBar = null; ui.reportAnchor = shiftAnchor(ui.reportKind, ui.reportAnchor, Number(v)); render(); },

@@ -124,7 +124,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .emoji { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--bg); flex: none; font-size: 1.1rem; }
 .amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.entry-name { font-weight: 700; font-size: 1.05rem; }
+.entry-name { font-weight: 600; font-size: 1rem; overflow-wrap: anywhere; }
 .day-head { font-size: .8rem; color: var(--muted); margin: 14px 4px 4px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .day-total { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -143,7 +143,8 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .seg button.active { background: var(--card); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 
 .period-nav { display: flex; align-items: center; justify-content: space-between; margin: 10px 0; }
-.period-nav button { border: 1px solid var(--line); background: var(--card); width: 40px; height: 40px; border-radius: 10px; font-size: 1.1rem; }
+.period-nav button { border: 1px solid var(--line); background: var(--card); width: 48px; height: 48px; border-radius: 12px; font-size: 1.1rem; }
+.period-nav button:disabled { opacity: .35; cursor: default; }
 .period-nav strong { font-size: 1rem; }
 
 .btn { border: 0; border-radius: 12px; padding: 12px 16px; background: var(--fill); color: #fff; font-weight: 600; width: 100%; }
@@ -262,10 +263,14 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .update-card .btn[disabled] { opacity: .75; }
 .update-hint { margin: 8px 0 0; text-align: center; }
 
-/* History statement */
-.statement .list li { padding: 8px 0; }
-.statement .list li.total { border-top: 2px solid var(--line); font-size: 1.05rem; }
-.statement .list li.total .amt { font-size: 1.15rem; font-weight: 800; }
+/* History: the month's balances, then one list of days */
+.figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.figures .label { font-size: .82rem; color: var(--muted); }
+.figures .amt { font-size: 1.08rem; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
+.days { padding: 2px 14px 6px; }
+.day-line { display: flex; justify-content: space-between; gap: 8px; padding-top: 12px; font-size: .82rem; font-weight: 600; color: var(--muted); }
+.days .list:not(:last-child) { border-bottom: 1px solid var(--line); }
+.chips.scroll .chip { min-height: 48px; padding: 0 16px; }
 
 /* Reports: spending next to the period before */
 .cmp-head { font-size: 1.35rem; font-weight: 800; }
@@ -319,7 +324,6 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 /* Recurring entries: what is due, on Home */
 .due-card { border-color: var(--brand); background: linear-gradient(160deg, var(--brand-soft), var(--card) 70%); }
 .due-card { padding: 2px 14px; }
-.due-card .entry-name { font-size: 1rem; }
 .due-card .btn { min-width: 76px; min-height: 48px; }
 .due-card.calm { border-color: var(--line); background: var(--card); }
 
@@ -410,5 +414,3 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .area-label { margin: 16px 0 0; }
 .area-name { min-width: 0; overflow-wrap: anywhere; }
 .area-share { width: 36px; text-align: right; }
-.recent .title { white-space: normal; overflow-wrap: anywhere; }
-.recent .entry-name { font-size: 1rem; font-weight: 600; }
