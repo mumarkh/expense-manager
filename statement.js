@@ -35,12 +35,12 @@ function monthStatement(ym) {
 
 const statementTitle = ym => { const [y, m] = ym.split('-').map(Number); return `Account statement, ${MONTHS_FULL[m - 1]} ${y}`; };
 
-const STATEMENT_COLORS = { ink: '#17201d', muted: '#5c6863', line: '#dfe5e2', brand: '#1f6f5c', soft: '#eef5f2', good: '#1d7a47', bad: '#b93232' };
+const STATEMENT_COLORS = { ink: '#17201d', muted: '#5c6863', line: '#dfe5e2', brand: '#1f6f5c', soft: '#eef5f2', good: '#1d7a47', bad: '#b93232', onDark: '#d9ebe5' };
 
 /**
  * What the statement says and in what order, as plain text, for both the email and the PDF.
  * A section is a table: `cols` (label, right-aligned or not, share of the PDF's width) and `rows` of cells.
- * A section can have `blocks` (label, value, sub) instead of a table, shown three to a row like the balances at the top.
+ * A section can have `blocks` (label, value, sub) instead of a table, shown four to a row in alternating dark and light.
  * A cell is text, or { text, sub, color, indent, bold } where `sub` is a small second line.
  */
 function statementLayout(s, { email = '', soFar = false } = {}) {
@@ -65,7 +65,7 @@ function statementLayout(s, { email = '', soFar = false } = {}) {
 
   const f = s.flows;
   if (f.spent) sections.push({ title: 'Where your money went', note: `Total spent ${amt(f.spent)}`,
-    blocks: s.categories.map(c => ({ label: c.cat.name, value: amt(c.amount), sub: `${Math.round(c.amount / f.spent * 100)}% of spending` })) });
+    blocks: s.categories.map(c => ({ label: c.cat.name, value: amt(c.amount), sub: c.amount / f.spent < .005 ? 'under 1%' : `${Math.round(c.amount / f.spent * 100)}%` })) });
 
   const part = (label, n) => (n ? [row({ text: label, indent: true }, signed(n))] : []);
   sections.push({ title: 'Saved and spent', cols: [left('', .75), right('', .25)], rows: [row('Income', signed(f.income)), row('Less: spending', signed(-f.spent)),
@@ -97,10 +97,10 @@ function statementLayout(s, { email = '', soFar = false } = {}) {
       `Last updated from the app on ${day(now)} at ${pad(now.getHours())}:${pad(now.getMinutes())}.`] };
 }
 
-/** Blocks in rows of three, with the last row filled up with gaps. */
+/** Blocks in rows of four, dark and light in turn so that no two neighbours match. The last row is filled up with gaps. */
 function blockRows(blocks) {
   const rows = [];
-  for (let i = 0; i < blocks.length; i += 3) rows.push([0, 1, 2].map(k => blocks[i + k] || null));
+  for (let i = 0; i < blocks.length; i += 4) rows.push([0, 1, 2, 3].map(k => blocks[i + k] ? { ...blocks[i + k], dark: (i / 4 + k) % 2 === 0 } : null));
   return rows;
 }
 
@@ -115,8 +115,8 @@ function statementHtml(l) {
     return `<td style="${css}">${col.label === 'Date' ? esc(c.text).replace(' ', '&nbsp;') : esc(c.text)}${c.sub ? `<div style="font-size:12px;color:${C.muted}">${esc(c.sub)}</div>` : ''}</td>`;
   };
   const th = c => `<th style="padding:7px 8px;text-align:${c.right ? 'right' : 'left'};font-size:12px;color:${C.muted};border-bottom:2px solid ${C.brand}">${esc(c.label)}</th>`;
-  const block = b => (b ? `<td width="33%" style="padding:10px 8px;vertical-align:top;background:${C.soft};border:3px solid #ffffff"><div style="font-size:12px;color:${C.muted}">${esc(b.label)}</div>
-    <div style="font-size:16px;font-weight:bold;margin-top:3px;white-space:nowrap">${b.value}</div><div style="font-size:12px;color:${C.muted};margin-top:2px">${b.sub}</div></td>` : '<td width="33%"></td>');
+  const block = b => (b ? `<td width="25%" style="padding:7px 6px;vertical-align:top;background:${b.dark ? C.brand : C.soft};color:${b.dark ? '#ffffff' : C.ink};border:2px solid #ffffff"><div style="font-size:12px;color:${b.dark ? C.onDark : C.muted}">${esc(b.label)}</div>
+    <div style="font-size:15px;font-weight:bold;margin-top:2px;white-space:nowrap">${b.value}</div><div style="font-size:12px;color:${b.dark ? C.onDark : C.muted};margin-top:1px">${b.sub}</div></td>` : '<td width="25%"></td>');
   const blocks = list => table(blockRows(list).map(r => `<tr>${r.map(block).join('')}</tr>`).join(''), `table-layout:fixed;color:${C.ink}`);
   const section = x => table(`<tr><td style="font-size:16px;font-weight:bold;color:${C.brand};padding:0 8px 6px">${esc(x.title)}</td>
     <td style="font-size:12px;color:${C.muted};text-align:right;padding:0 8px 6px">${esc(x.note)}</td></tr>`, 'margin-top:28px')
