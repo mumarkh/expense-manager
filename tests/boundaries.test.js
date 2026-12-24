@@ -2,7 +2,7 @@
 // Boundary value analysis: amounts, text lengths, dates and odd data in saved or restored files.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, openNewEntry, baseData, entry, importFile, teardown } = require('./helpers');
+const { openApp, openNewEntry, baseData, entry, importFile, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 
@@ -87,7 +87,7 @@ global.isValidDateInNode = isValidDateInNode;
 
 test('account and committee forms reject out-of-range numbers', async () => {
   const { page, context } = await openApp(baseData());
-  await page.click('.tabs button[data-tab="settings"]');
+  await openSettings(page, 'accounts');
   await page.click('[data-newacct]');
   await page.fill('#a-name', 'Test bank');
   await page.fill('#a-open', '5e3');

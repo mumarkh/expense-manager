@@ -5,7 +5,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { openApp, openNewEntry, baseData, entry, importFile, teardown } = require('./helpers');
+const { openApp, openNewEntry, baseData, entry, importFile, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 const ROOT = path.resolve(__dirname, '..');
@@ -94,16 +94,19 @@ test('hostile backup: no payload runs on any screen or detail sheet', async () =
       await page.click(`[data-edit="${id}"]`); await assertClean(page, 'edit ' + id);
       await page.click('#sheet [data-close]');
     }
-    await page.click('.tabs button[data-tab="settings"]');
+    await openSettings(page, 'accounts');
     await page.click('[data-acct]'); await assertClean(page, 'account form');
     await page.click('#sheet [data-close]');
+    await openSettings(page, 'categories');
     await page.click('[data-cat]'); await assertClean(page, 'category form');
     await page.click('#sheet [data-close]');
+    await page.click('.tabs button[data-tab="settings"]');
     await page.click('[data-recurring]'); await assertClean(page, 'recurring list');
     await page.click('#sheet [data-item]'); await assertClean(page, 'recurring confirm');
     await page.click('#sheet [data-edititem]'); await assertClean(page, 'recurring form');
     await page.click('#sheet [data-close]'); // back to the list
     await page.click('#sheet [data-close]');
+    await openSettings(page, 'accounts');
     await page.click('[data-setup]'); await assertClean(page, 'setup form');
     assert.deepEqual(errors, [], 'no crash for ' + p);
     await context.close();
@@ -138,10 +141,11 @@ async function typeEverywhere(page, p, errors) {
     await page.fill('#f-newperson', p.slice(0, 40));
     await submit(page);
     // Account (name + icon), category (name + icon)
-    await page.click('.tabs button[data-tab="settings"]');
+    await openSettings(page, 'accounts');
     await page.click('[data-newacct]');
     await page.fill('#a-name', p.slice(0, 30)); await page.fill('#a-emoji', p.slice(0, 4));
     await submit(page);
+    await openSettings(page, 'categories');
     await page.click('[data-newcat]');
     await page.fill('#c-name', p.slice(0, 40)); await page.fill('#c-emoji', p.slice(0, 4));
     await submit(page);

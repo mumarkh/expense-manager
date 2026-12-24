@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const zlib = require('node:zlib');
-const { openApp, openNewEntry, baseData, teardown } = require('./helpers');
+const { openApp, openNewEntry, baseData, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 
@@ -22,7 +22,7 @@ async function openWithScript() {
     calls.push(JSON.parse(route.request().postData()));
     return route.fulfill({ json: { ok: true }, headers: { 'access-control-allow-origin': '*' } });
   }) });
-  await app.page.click('.tabs button[data-tab="settings"]');
+  await openSettings(app.page, 'statement');
   const connect = async (url, email) => {
     await app.page.click('[data-mailsetup]');
     await app.page.fill('#m-url', url); await app.page.fill('#m-email', email);
@@ -46,13 +46,14 @@ test('connecting checks the link and address, then keeps the statement up to dat
   const month = await page.evaluate(() => today().slice(0, 7));
   assert.deepEqual([calls[0].action, calls[0].email, calls[0].statements.map(s => s.month)], ['save', 'me@example.com', [month]]);
 
+  await page.click('.tabs button[data-tab="home"]');
   await openNewEntry(page);
   await page.fill('#f-amount', '4321');
   await page.click('#sheet [type=submit]');
   await page.waitForFunction(() => statementMail && !statementMail.pending && !mailBusy);
   assert.match(calls.at(-1).statements[0].html, /4,321/);
 
-  await page.click('.tabs button[data-tab="settings"]');
+  await openSettings(page, 'statement');
   await page.click('[data-mailsample]');
   await page.waitForFunction(() => /Sample sent/.test(document.querySelector('#toast').textContent));
   assert.equal(calls.at(-1).action, 'test');

@@ -2,7 +2,7 @@
 // Recurring entries: when they fall due, confirming, skipping, undoing, and Android reminders.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openApp, baseData, entry, teardown } = require('./helpers');
+const { openApp, baseData, entry, teardown, openSettings } = require('./helpers');
 
 after(teardown);
 
@@ -189,7 +189,7 @@ test('deleted accounts and categories do not break an item', async () => {
   await page.click('[data-paid=rent]');
   assert.equal(await page.isVisible('#r-amount'), true, 'asks for the account instead of guessing');
   await page.click('#sheet [data-close]');
-  await page.click('.tabs [data-tab=settings]');
+  await openSettings(page, 'categories');
   await page.click('[data-cat=education]');
   await page.click('#sheet [data-delcat]');
   assert.equal((await db()).recurring[1].categoryId, 'other');

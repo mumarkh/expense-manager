@@ -88,7 +88,6 @@ function statementCard() {
   const c = statementMail;
   if (!c) return `
       <div class="card" id="statement-card">
-        <h2>Monthly statement</h2>
         <p class="small muted" style="margin-top:0">Get last month's account statement by email on the 1st of each month, sent from your own Google account.</p>
         <button class="btn" data-mailsetup>Set up</button>
       </div>`;
@@ -97,7 +96,6 @@ function statementCard() {
     : `<p class="small muted">${c.syncedAt ? `Up to date as of ${esc(new Date(c.syncedAt).toLocaleString())}.` : 'Sending your entries to Google…'} ${first}</p>`;
   return `
       <div class="card" id="statement-card">
-        <h2>Monthly statement</h2>
         <div class="row between small"><span class="muted">Emailed on the 1st to</span><span class="title">${esc(c.email)}</span></div>
         ${status}
         <div class="btn-row"><button class="btn secondary" data-mailsample ${mailBusy ? 'disabled' : ''}>Send a sample now</button><button class="btn secondary" data-mailsetup>Change</button></div>
