@@ -123,6 +123,7 @@ test('set up, see and change a recurring entry from Settings', async () => {
   await page.click('#sheet button[type=submit]');
   assert.equal((await db()).recurring.length, 0, 'needs a name and amount');
   await page.fill('#r-name', 'House rent');
+  await page.click('[data-open=category]'); await page.click('[data-set=categoryId][data-v=home]');
   await page.fill('#r-amount', '45,000');
   await page.fill('#r-day', '32');
   await page.click('#sheet button[type=submit]');
@@ -156,11 +157,13 @@ test('weekly and yearly schedules are saved from the form', async () => {
   const { page, db } = await open([]);
   await page.evaluate(() => recurringForm());
   await page.fill('#r-name', 'Milk'); await page.fill('#r-amount', '900');
+  await page.click('[data-open=category]'); await page.click('[data-set=categoryId][data-v=home]');
   await page.click('[data-set=every][data-v=week]');
   await page.click('[data-set=weekday][data-v="0"]');
   await page.click('#sheet button[type=submit]');
   await page.evaluate(() => recurringForm());
   await page.fill('#r-name', 'Car token'); await page.fill('#r-amount', '15000');
+  await page.click('[data-open=category]'); await page.click('[data-set=categoryId][data-v=home]');
   await page.click('[data-set=every][data-v=year]');
   await page.selectOption('#r-month', '7'); await page.fill('#r-day', '1');
   await page.click('#sheet button[type=submit]');

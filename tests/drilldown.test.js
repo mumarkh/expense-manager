@@ -44,7 +44,7 @@ test('Home top spending opens that category for this month, and editing returns 
     assert.match(await page.textContent('#sheet'), /Rs 4,000/);
 
     // Close the list.
-    await page.click('#sheet .btn-row [data-close]');
+    await page.click('#sheet [data-close]');
     assert.equal(await sheetOpen(page), false);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
@@ -69,7 +69,7 @@ test('"How you paid" and "Paid from" rows open their entries', async () => {
     await page.click('[data-repopen="method"]');
     await page.click('#view [data-spend="method:cash"]');
     assert.deepEqual(await sheetIds(page), ['g2']);
-    await page.click('#sheet .btn-row [data-close]');
+    await page.click('#sheet [data-close]');
     await page.click('[data-repopen="acc"]');
     await page.click('#view [data-spend="acc:hbl"]');
     assert.deepEqual((await sheetIds(page)).sort(), ['g1', 'h1']);
@@ -93,8 +93,9 @@ test('phone back closes the entry first, then the list, and stays in the app', a
 
     // Closing in code leaves no stray history entry: a later sheet still closes with one back.
     await page.click('#view [data-spend="cat:home"]');
-    await page.click('#sheet .btn-row [data-close]');
+    await page.click('#sheet [data-close]');
     await page.waitForTimeout(100);
+    await page.evaluate(() => window.scrollTo(0, 0)); // the + button returns on the way up
     await page.click('#fab');
     await page.waitForTimeout(100);
     assert.ok(await sheetOpen(page), 'new sheet stays open after the earlier one closed');

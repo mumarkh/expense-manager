@@ -25,6 +25,7 @@ async function openWithScript() {
   await openSettings(app.page, 'statement');
   const connect = async (url, email) => {
     await app.page.click('[data-mailsetup]');
+    while (await app.page.isVisible('[data-stepnext]')) await app.page.click('[data-stepnext]');
     await app.page.fill('#m-url', url); await app.page.fill('#m-email', email);
     await app.page.click('#sheet [type=submit]');
   };
@@ -169,4 +170,21 @@ test('script: tries again the next day if sending fails, refuses bad addresses, 
   save(g, ['2027-01']);
   g.post({ action: 'stop' });
   assert.deepEqual([g.store.size, g.state.triggers.length], [0, 0]);
+});
+
+test('first setup shows one step at a time, and going back keeps what was typed', async () => {
+  const { page, context, errors } = await openWithScript();
+  await page.click('[data-mailsetup]');
+  assert.match(await page.innerText('#sheet'), /Step 1 of 5[\s\S]*Copy the script/);
+  assert.equal(await page.isVisible('#m-url'), false);
+  assert.equal(await page.isVisible('[data-stepback]'), false, 'nothing before the first step');
+  for (let i = 0; i < 4; i++) await page.click('[data-stepnext]');
+  assert.equal(await page.isVisible('[data-stepnext]'), false);
+  await page.fill('#m-url', URL_OK);
+  await page.click('[data-stepback]');
+  assert.match(await page.innerText('#sheet'), /Step 4 of 5[\s\S]*allow access/);
+  await page.click('[data-stepnext]');
+  assert.equal(await page.inputValue('#m-url'), URL_OK);
+  await context.close();
+  assert.deepEqual(errors, []);
 });
