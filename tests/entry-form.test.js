@@ -215,3 +215,55 @@ test('with large text on the phone, category names and the greeting are not cut'
   }
   await context.close();
 });
+
+/** Where the field being typed in is, against the part of the sheet that shows between its title and Save button. */
+const typedField = page => page.evaluate(() => {
+  const box = x => x.getBoundingClientRect(), s = document.querySelector('#sheet'), f = box(document.activeElement);
+  return { id: document.activeElement.id, top: f.top, bottom: f.bottom, from: box(s.querySelector('.sheet-head')).bottom, to: box(s.querySelector('.sheet-foot')).top, end: box(s).bottom, start: box(s).top };
+});
+const inView = f => f.top >= f.from && f.bottom <= f.to;
+
+test('the note stays in view above the Save button when the keyboard opens', async () => {
+  for (const [width, height, left] of [[390, 844, 480], [320, 640, 340]]) {
+    const { page } = await openApp(baseData());
+    await page.setViewportSize({ width, height });
+    await openNewEntry(page);
+    await page.click('#f-note');
+    await page.setViewportSize({ width, height: left }); // the keyboard makes the page shorter
+    await page.waitForTimeout(150);
+    const f = await typedField(page);
+    assert.equal(f.id, 'f-note');
+    assert.ok(inView(f), `${width} px: ${JSON.stringify(f)}`);
+    await page.keyboard.type('Imtiaz');
+    assert.equal(await page.inputValue('#f-note'), 'Imtiaz');
+    // Moving between fields with the keyboard already open
+    await page.evaluate(() => document.querySelector('#f-amount').focus());
+    await page.waitForTimeout(100);
+    assert.ok(inView(await typedField(page)), 'amount in view');
+    await page.evaluate(() => document.querySelector('#f-note').focus({ preventScroll: true }));
+    await page.waitForTimeout(100);
+    assert.ok(inView(await typedField(page)), 'note in view again');
+  }
+});
+
+test('the sheet moves above a keyboard that is laid over the page, and back down after', async () => {
+  const { page } = await openApp(baseData());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openNewEntry(page);
+  await page.click('#f-note');
+  const keyboard = (height, offsetTop = 0) => page.evaluate(([height, offsetTop]) => {
+    Object.defineProperty(visualViewport, 'height', { value: height, configurable: true });
+    Object.defineProperty(visualViewport, 'offsetTop', { value: offsetTop, configurable: true });
+    visualViewport.dispatchEvent(new Event('resize'));
+  }, [height, offsetTop]);
+  await keyboard(500);
+  let f = await typedField(page);
+  assert.equal(f.end, 500);
+  assert.ok(inView(f), JSON.stringify(f));
+  await keyboard(500, 200); // the phone has also moved the page up
+  f = await typedField(page);
+  assert.equal(f.end, 700);
+  assert.ok(f.start >= 200 && inView(f), JSON.stringify(f));
+  await keyboard(844);
+  assert.equal((await typedField(page)).end, 844);
+});

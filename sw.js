@@ -1,5 +1,5 @@
 // Offline support: cache the app shell, serve it cache-first, refresh in the background.
-const CACHE = 'expense-manager-v50';
+const CACHE = 'expense-manager-v51';
 const ASSETS = ['./', 'index.html', 'styles.css', 'recurring.js', 'backup.js', 'zakat.js', 'cards.js', 'borrow.js', 'lock.js', 'drive-backup.js', 'search.js', 'returns.js', 'budgets.js', 'app.js', 'statement.js', 'statement-pdf.js', 'report-pdf.js', 'statement-mail.js', 'google/monthly-statement.gs', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
