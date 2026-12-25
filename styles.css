@@ -188,8 +188,8 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 /* Bottom sheet */
 .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
 .sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 21;
-  max-height: 92vh; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
+  position: fixed; left: 0; right: 0; bottom: var(--keyboard, 0px); z-index: 21; /* --keyboard, --covered: see liftSheet() in app.js */
+  max-height: 92vh; max-height: calc((100dvh - var(--covered, 0px)) * .92); overflow-y: auto; overscroll-behavior: contain;
   background: var(--card); border-radius: 18px 18px 0 0;
   padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
   max-width: 640px; margin: 0 auto;

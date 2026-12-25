@@ -2381,6 +2381,27 @@ $('#sheet').addEventListener('click', ev => { if (isDateRow(ev.target)) { try { 
 $('#sheet').addEventListener('input', ev => { if (isDateRow(ev.target)) ev.target.closest('.form-row').querySelector('[data-datetext]').textContent = dateText(ev.target.value); });
 $('#sheet').addEventListener('input', ev => { sheetTyped = true; if ('money' in ev.target.dataset) commaInput(ev.target); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) askCloseSheet(); });
+/* Typing in a sheet: the phone's keyboard takes the lower half of the screen, and the sheet's title and
+   Save button stay on top of what scrolls, so the field being typed in is moved between them. */
+function showTypedField() {
+  const s = $('#sheet'), field = document.activeElement;
+  if (s.hidden || !s.contains(field) || !field.matches('input, select, textarea')) return;
+  s.style.scrollPaddingTop = `${(s.querySelector('.sheet-head')?.offsetHeight || 0) + 8}px`;
+  s.style.scrollPaddingBottom = `${(s.querySelector('.sheet-foot')?.offsetHeight || 0) + 8}px`;
+  field.scrollIntoView({ block: 'nearest' });
+}
+/** Some phones lay the keyboard over the page instead of making the page shorter: lift the sheet above it. */
+function liftSheet() {
+  const v = window.visualViewport, page = document.documentElement, zoomed = v.scale > 1.01;
+  const covered = zoomed ? 0 : Math.max(0, page.clientHeight - v.height);
+  page.style.setProperty('--covered', `${covered}px`);
+  page.style.setProperty('--keyboard', `${covered ? Math.max(0, covered - v.offsetTop) : 0}px`);
+}
+$('#sheet').addEventListener('focusin', () => requestAnimationFrame(showTypedField));
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', () => { liftSheet(); showTypedField(); });
+  visualViewport.addEventListener('scroll', liftSheet);
+}
 
 /** Opens Reports on this month, at one of its tabs. */
 function showReport(view) {
