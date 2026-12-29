@@ -2451,6 +2451,7 @@ const VIEW_ACTIONS = {
   newinv: () => investmentForm(),
   page: v => openSettingsPage(v),
   advice: v => adviceDetail(v),
+  useplan: () => planSheet(),
   adviceback: () => showHiddenAdvice(),
   acct: v => accountForm(db.accounts.find(a => a.id === v)),
   newacct: () => accountForm(),

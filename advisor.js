@@ -291,7 +291,7 @@ function gettingToKnow(x) {
   const from = parseDate(x.start < first + '-01' && ym >= x.now ? x.start : first + '-01'), end = monthRange(first).end;
   const all = daysIn({ start: from, end }), done = Math.min(all, daysIn({ start: from, end: addDays(parseDate(today()), 1) }));
   return `<div class="card" id="advisor-early"><h2>Getting to know your spending</h2>
-      <p class="small muted" style="margin:0">After your first full month, the advisor compares your spending and shows what changed. Keep adding your entries until ${esc(shortDate(isoDate(addDays(end, -1))))}.</p>
+      <p class="small muted" style="margin:0">After your first full month, the advisor compares your spending and makes a plan for you. Keep adding your entries until ${esc(shortDate(isoDate(addDays(end, -1))))}.</p>
       <div class="bar" style="margin-top:12px"><div style="width:${(done / all) * 100}%;background:var(--brand)"></div></div><div class="small muted" style="margin-top:6px">${done} of ${all} days</div></div>`;
 }
 
@@ -299,7 +299,7 @@ function advisorPage() {
   const x = adviceFigures(), all = adviceAll(x), found = all.filter(a => !isHidden(a)).slice(0, ADVICE_MOST), hidden = all.filter(isHidden).length;
   const work = found.length ? adviceSection('What to work on', found.map(adviceRow))
     : x.usual ? '<div class="card"><h2>What to work on</h2><div class="empty">Nothing needs your attention now.</div></div>' : '';
-  return `<div>${x.usual ? '' : gettingToKnow(x)}${work}
+  return `<div>${x.usual ? '' : gettingToKnow(x)}${planCard(x)}${work}
       ${x.usual ? '' : adviceSection('What you can do now', ADVICE_SETUP.flatMap(f => f(x)).map(plainRow))}
       ${adviceSection('Going well', ADVICE_GOOD.flatMap(f => f(x)).slice(0, 3).map(plainRow))}
       ${hidden ? `<button class="btn secondary" data-adviceback style="margin-bottom:12px">Show ${hidden} hidden ${hidden === 1 ? 'suggestion' : 'suggestions'}</button>` : ''}

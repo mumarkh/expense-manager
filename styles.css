@@ -528,6 +528,15 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
 .advice-title { font-size: 1.35rem; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; margin-bottom: 4px; }
 .advice-bars .cmp-plot { height: 90px; }
 .advice-bars .cmp-plot .b { max-width: 44px; }
+.plan-dot { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.plan-bills, .split > .plan-bills { background: var(--before); }
+.plan-day, .split > .plan-day { background: #d4a017; }
+.plan-aside, .split > .plan-aside { background: var(--brand); }
+.plan-used { margin: 10px 0 0; font-weight: 700; }
+.plan-table td, .plan-table thead th:not(:first-child) { text-align: right; padding-right: 0; padding-left: 8px; white-space: nowrap; }
+.plan-table tbody td:nth-child(2) { font-weight: 400; color: var(--muted); }
+.plan-table tbody th { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 360px) { .plan-table { font-size: .82rem; } .plan-table thead th { font-size: .75rem; } .plan-table td, .plan-table thead th:not(:first-child) { padding-left: 6px; } }
 .advisor-note { margin: 0 6px 12px; }
 .section > h2 { margin-top: 12px; }
 
