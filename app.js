@@ -22,6 +22,7 @@
    - laterEntries, and unknown parts: see "must not take saved data with it" below
    - budgets:     savings target and monthly limits per category (see budgets.js)
    - zakat:       zakat date and choices (see zakat.js)
+   - advice:      suggestions the person has hidden (see advisor.js)
    - recurring:   bills, salary and so on that repeat (see recurring.js)
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
@@ -244,6 +245,7 @@ const Store = {
       trash: [],
       recurring: [],
       budgets: { target: 0, limits: [] },
+      advice: { hidden: [] },
       settings: { openingDate: today(), setupDone: false, lastAccount: null },
       updatedAt: new Date().toISOString(),
     };
@@ -450,6 +452,7 @@ function sanitize(d, out) {
 
   for (const k of LATER_PARTS) if (isObj(d[k])) out[k] = plainCopy(d[k]);
   out.budgets = cleanBudgets(d.budgets);
+  out.advice = cleanAdvice(d.advice);
   const zakat = cleanZakat(d.zakat);
   if (zakat) out.zakat = zakat; else delete out.zakat;
 
@@ -874,7 +877,8 @@ const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportB
   showAmounts: false, hasSecrets: false, banksOpen: false,
   search: null, // what is searched for on the History tab, or null
   settingsPage: null, // a key of SETTINGS_PAGES, or null for the list
-  pageFrom: 'settings', pageScroll: 0 }; // where that page was opened, to go back to
+  pageFrom: 'settings', pageScroll: 0,
+  pageParent: null }; // where that page was opened, to go back to; pageParent is the page it was opened from, if any
 const TITLES = { home: 'Home', history: 'History', reports: 'Reports', invest: 'Savings', settings: 'Settings' };
 const SUBTITLES = { history: 'Every entry, day by day', reports: 'Where your money goes', invest: 'What you own today', settings: 'Your money, data and app' };
 // Icons are CSS masks (see .ic in styles.css), so views hold no <svg> elements.
@@ -906,9 +910,9 @@ function renderTopbar() {
   const back = inPage || searching;
   $('#back').hidden = !back; $('.topbar-logo').hidden = !!back;
   $('#close-app').hidden = !!back; // next to the back arrow it would look like it closes only the page
-  $('#back').setAttribute('aria-label', `Back to ${searching ? 'History' : TITLES[ui.pageFrom]}`);
+  $('#back').setAttribute('aria-label', `Back to ${searching ? 'History' : ui.pageParent ? SETTINGS_PAGES[ui.pageParent.page].title : TITLES[ui.pageFrom]}`);
   $('#title').textContent = ui.tab === 'home' ? greeting() : inPage ? SETTINGS_PAGES[ui.settingsPage].title : searching ? 'Search' : TITLES[ui.tab];
-  $('#subtitle').textContent = inPage ? 'Settings' : searching ? 'Every month in one list' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
+  $('#subtitle').textContent = inPage ? SETTINGS_PAGES[ui.settingsPage].sub || 'Settings' : searching ? 'Every month in one list' : ui.tab === 'home' ? new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : SUBTITLES[ui.tab] || '';
   const eye = $('#eye-all');
   eye.hidden = !ui.hasSecrets;
   eye.innerHTML = ui.showAmounts ? ICON.eyeOff : ICON.eye;
@@ -955,7 +959,7 @@ window.addEventListener('resize', checkTextSize);
 let shownPage = null; // the settings page now on screen
 function render() {
   ui.hasSecrets = false;
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === (SETTINGS_PAGES[ui.settingsPage]?.sub ? ui.pageFrom : ui.tab)));
   const name = ui.tab === 'settings' ? ui.settingsPage : null, page = SETTINGS_PAGES[name];
   if (!page?.keep || shownPage !== name) {
     $('#view').innerHTML = VIEWS[ui.tab]();
@@ -1089,6 +1093,7 @@ const VIEWS = {
         <div class="money-total">${secret(totalInAccounts())}</div>
         <ul class="list money-list">${moneyRows(accs)}</ul>
       </div>
+      ${advisorCard()}
       ${monthCard(r, f, byCategory(month))}
       ${budgetCard()}
       <div class="card">
@@ -1200,6 +1205,7 @@ const VIEWS = {
 //   mount(el)  optional: adds events to its first element, after each drawing
 //   keep       optional: it holds typed text, so it is drawn only when opened
 //   asks       optional: leaving after typing asks first
+//   sub        optional: the line under the title, for a page that is not a setting
 
 const SETTINGS_PAGES = {
   accounts: { title: 'Accounts', html: () => `
@@ -1218,6 +1224,7 @@ const SETTINGS_PAGES = {
           <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${esc(c.emoji)}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
       </div>` },
   budgets: { title: 'Budgets', html: () => budgetForm(), mount: el => mountBudgetForm(el), keep: true, asks: true },
+  advisor: { title: 'Advisor', sub: 'What to do next with your money', html: () => advisorPage() },
   recurring: { title: 'Recurring entries', html: () => recurringPage(), mount: el => mountRecurringPage(el) },
   backup: { title: 'Backup', html: () => driveCard() + backupCard() },
   statement: { title: 'Monthly statement', html: () => statementCard() },
@@ -1264,22 +1271,31 @@ function settingsList() {
 let pageTyped = false; // something was typed on a page that asks before leaving
 function openSettingsPage(page) {
   if (!SETTINGS_PAGES[page]) return;
-  if (!ui.settingsPage) Object.assign(ui, { pageFrom: ui.tab, pageScroll: window.scrollY });
+  if (!ui.settingsPage) Object.assign(ui, { pageFrom: ui.tab, pageScroll: window.scrollY, pageParent: null });
+  else if (ui.settingsPage !== page) ui.pageParent = { page: ui.settingsPage, scroll: window.scrollY };
   Object.assign(ui, { tab: 'settings', settingsPage: page });
   shownPage = null; pageTyped = false;
   if (!(history.state && history.state.page)) history.pushState({ page: true }, '');
   render(); slideIn(); window.scrollTo(0, 0);
 }
 const mayLeavePage = () => !pageTyped || confirm('Leave without saving? What you typed will be lost.');
-/** Back to the list, or to the tab that opened the page, at the place it was left. */
-function leaveSettingsPage() { showTab(ui.pageFrom, ui.pageScroll); }
+/** Back to the page, the list or the tab that opened this page, at the place it was left. */
+function leaveSettingsPage() {
+  const parent = ui.pageParent;
+  if (!parent) { showTab(ui.pageFrom, ui.pageScroll); return; }
+  if (!mayLeavePage()) return;
+  pageTyped = false; shownPage = null;
+  Object.assign(ui, { settingsPage: parent.page, pageParent: null });
+  if (!(history.state && history.state.page)) history.pushState({ page: true }, '');
+  render(); slideIn(); window.scrollTo(0, parent.scroll);
+}
 /** Shows a tab from its top, leaving any settings page. */
 function showTab(tab, scroll = 0) {
   if (!mayLeavePage()) return;
   pageTyped = false;
   const page = ui.settingsPage;
   if (page || ui.search) {
-    ui.settingsPage = ui.search = null;
+    ui.settingsPage = ui.search = ui.pageParent = null;
     if (history.state && history.state.page) { ownBackPending = true; history.back(); }
   }
   ui.tab = tab; render(); if (page) slideIn(); window.scrollTo(0, scroll);
@@ -2434,6 +2450,8 @@ const VIEW_ACTIONS = {
   newcom: () => committeeForm(),
   newinv: () => investmentForm(),
   page: v => openSettingsPage(v),
+  advice: v => adviceDetail(v),
+  adviceback: () => showHiddenAdvice(),
   acct: v => accountForm(db.accounts.find(a => a.id === v)),
   newacct: () => accountForm(),
   setup: () => setupForm(false),

@@ -523,6 +523,14 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
   body:has(#view input:focus) .page-foot { bottom: 0; }
 }
 
+/* Advisor */
+#advisor-card:not(.calm) { border-color: var(--brand); }
+.advice-title { font-size: 1.35rem; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; margin-bottom: 4px; }
+.advice-bars .cmp-plot { height: 90px; }
+.advice-bars .cmp-plot .b { max-width: 44px; }
+.advisor-note { margin: 0 6px 12px; }
+.section > h2 { margin-top: 12px; }
+
 /* Large text set on the phone, see checkTextSize() in app.js */
 .big-text .cat-grid { grid-template-columns: repeat(3, 1fr); }
 .big-text .topbar-logo { display: none; }
