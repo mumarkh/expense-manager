@@ -29,6 +29,9 @@ const RECUR_KINDS = [
 const OTHER_DUES = [];
 const otherDues = () => OTHER_DUES.flatMap(f => f()).sort((a, b) => a.date.localeCompare(b.date));
 
+/** Other phone notifications. Each function returns [{ day, title, body }]. */
+const OTHER_NOTICES = [];
+
 const RECUR_REMIND = [[0, 'On the day'], [1, '1 day before'], [3, '3 days before']];
 const REMIND_HOUR = 9;
 const recurKind = r => RECUR_KINDS.find(k => k.actions.includes(r.action));
@@ -450,6 +453,7 @@ function reminderPlan(now = new Date()) {
   }
   for (const x of otherDues()) for (const day of new Set([x.from, x.date]))
     if (at(day) > now) plan.push({ at: at(day), title: `${x.name}: ${whenDue(x.date, day)}`, body: 'Open Expense Manager to see it.' });
+  for (const x of OTHER_NOTICES.flatMap(f => f())) if (at(x.day) > now) plan.push({ at: at(x.day), title: x.title, body: x.body });
   return plan.sort((a, b) => a.at - b.at).slice(0, 60);
 }
 
