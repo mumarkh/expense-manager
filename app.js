@@ -1225,6 +1225,7 @@ const SETTINGS_PAGES = {
       </div>` },
   budgets: { title: 'Budgets', html: () => budgetForm(), mount: el => mountBudgetForm(el), keep: true, asks: true },
   advisor: { title: 'Advisor', sub: 'What to do next with your money', html: () => advisorPage() },
+  advisorset: { title: 'Advisor settings', sub: 'Safety money and reminder', html: () => advisorSettingsPage(), mount: el => mountAdvisorSettings(el) },
   recurring: { title: 'Recurring entries', html: () => recurringPage(), mount: el => mountRecurringPage(el) },
   backup: { title: 'Backup', html: () => driveCard() + backupCard() },
   statement: { title: 'Monthly statement', html: () => statementCard() },

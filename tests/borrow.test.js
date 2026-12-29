@@ -34,7 +34,7 @@ test('a loan is entered with a new person and a date, shows when due, and is pai
   const due = await flat(page, '.due-card');
   assert.match(due, /Pay back Sara Due in 2 days · Rs 50,000/);
   const plan = await page.evaluate(() => reminderPlan(new Date('2026-12-20T10:00:00')).map(x => x.title));
-  assert.deepEqual(plan, ['Pay back Sara: is due in 3 days', 'Pay back Sara: is due today']);
+  assert.deepEqual(plan, ['Pay back Sara: is due in 3 days', 'Pay back Sara: is due today', 'Your plan for January is ready', 'Your plan for February is ready']);
   await page.click('[data-payback]');
   assert.equal(await page.inputValue('#f-amount'), '50,000');
   await page.fill('#f-amount', '30000'); await page.click('#sheet [type=submit]');

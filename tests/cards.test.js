@@ -36,7 +36,7 @@ test('the bill shows under Due now, can be corrected, and is paid as a transfer'
   const { page, context, errors, dialogs } = await openApp(withCard([buy(15200, '2026-12-05'), buy(8900, '2026-12-19')], { payDay: 24 }), at);
   await page.evaluate(() => toggleAmounts(true));
   assert.match(await flat(page, '.due-card'), /Visa bill Due in 2 days · Rs 35,200/);
-  assert.deepEqual(await page.evaluate(() => reminderPlan(new Date('2026-12-20T10:00:00')).map(x => x.title)), ['Visa bill: is due in 3 days', 'Visa bill: is due today']);
+  assert.deepEqual(await page.evaluate(() => reminderPlan(new Date('2026-12-20T10:00:00')).map(x => x.title)), ['Visa bill: is due in 3 days', 'Visa bill: is due today', 'Your plan for January is ready', 'Your plan for February is ready']);
   await page.click('#view [data-card]');
   assert.match(await flat(page, '#sheet'), /You owe Rs 44,100 Rs 155,900 of your Rs 200,000 limit is free Last bill, 10 Dec Rs 35,200 Pay by 24 Dec in 2 days/);
   await page.click('[data-fix]');

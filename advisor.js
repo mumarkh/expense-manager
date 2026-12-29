@@ -13,7 +13,7 @@
        emoji, title(amt), text(amt): HTML; amt writes a balance so that it follows the eye;
        why, can: [[title, small text]] for its sheet, as functions of amt; bars: [[label, value]], the last one is now;
        act: { label, run }; planned: it can be marked as planned }
-   db.advice = { hidden: [{ key, until }] }, where until is a date or '' for good.
+   db.advice = { hidden: [{ key, until }] }, where until is a date or '' for good. Its settings are in advisor-settings.js.
    Loaded before app.js, so nothing here may use app.js until something is called. */
 
 const ADVICE_CHECKS = [];  // see above
@@ -22,7 +22,7 @@ const ADVICE_SETUP = [];   // functions of adviceFigures(): [{ emoji, title, tex
 const ADVICE_MOST = 5;
 const ADVICE_TAGS = { 1: ['losing', 'Act now'], 2: ['losing', 'Act now'], 3: ['stagnant', 'Plan for it'], 4: ['new', 'When you can'] };
 const RISE_SHARE = 0.2, RISE_OF_INCOME = 0.02;   // how far above usual a category must be
-const SAFE_MONTHS = 3;                           // months of spending the accounts should cover
+const SAFE_MONTHS = 3;                           // months of spending the accounts should cover, unless changed in its settings
 const MANY_SMALL = 15, SMALL_OF_INCOME = 0.05;   // how many small purchases, and what share of income, are worth a mention
 const EARLY_DAYS = 7;                            // the start of a month, when the month before is still worth looking at
 
@@ -30,6 +30,7 @@ const EARLY_DAYS = 7;                            // the start of a month, when t
 function cleanAdvice(a) {
   const out = { hidden: [] };
   if (!isObj(a)) return out;
+  Object.assign(out, cleanAdviceSettings(a));
   for (const h of list(a.hidden).slice(0, 300)) {
     const key = txt(h.key, 120);
     if (key && (h.until === '' || isValidDate(h.until)) && !out.hidden.some(x => x.key === key)) out.hidden.push({ key, until: h.until });
@@ -206,12 +207,12 @@ ADVICE_CHECKS.push(x => {
 
 ADVICE_CHECKS.push(x => {
   const u = x.usual; if (!u) return [];
-  const want = SAFE_MONTHS * u.spent, missing = want - x.money; if (missing < 1) return [];
+  const safe = safeMonths(), want = safe * u.spent, missing = want - x.money; if (missing < 1) return [];
   const covers = Math.max(0, Math.floor((x.money / u.spent) * 10) / 10), monthly = u.saved > 0 ? roundLimit(Math.min(u.saved, missing)) : 0, need = monthly ? Math.ceil(missing / monthly) : 0;
   const has = monthly > 0 && db.budgets.target >= monthly;
   return [{ key: 'cushion', rank: 3, size: missing, emoji: '🛟', name: 'Safety money',
-    title: () => `Your accounts would cover ${covers} ${covers === 1 ? 'month' : 'months'}`, text: () => `Aim for ${SAFE_MONTHS} months of spending, for a lost income or a sudden bill.`,
-    why: amt => [[`${SAFE_MONTHS} months of spending is ${money(want)}`, `Based on ${money(u.spent)} a month`], [`You have ${amt(x.money)}`, 'Investments are not counted, as selling them can take time']],
+    title: () => `Your accounts would cover ${covers} ${covers === 1 ? 'month' : 'months'}`, text: () => `Aim for ${safe} ${safe === 1 ? 'month' : 'months'} of spending, for a lost income or a sudden bill.`,
+    why: amt => [[`${safe} ${safe === 1 ? 'month' : 'months'} of spending is ${money(want)}`, `Based on ${money(u.spent)} a month`], [`You have ${amt(x.money)}`, 'Investments are not counted, as selling them can take time']],
     can: amt => (monthly ? [[`Keep ${money(monthly)} a month in your accounts`, `You would be there in about ${need} ${need === 1 ? 'month' : 'months'}`], ['Do this before investing more', `${amt(missing)} is still missing`]]
       : [['Free some money first', 'Nothing was left over in a usual month'], ['Look at your largest areas', 'A small cut there helps most']]),
     act: monthly && !has ? { label: `Aim to save ${money(monthly)} a month`, run: () => setTarget(monthly) } : { label: 'Open budgets', run: () => adviceToPage('budgets') } }];
@@ -303,6 +304,7 @@ function advisorPage() {
       ${x.usual ? '' : adviceSection('What you can do now', ADVICE_SETUP.flatMap(f => f(x)).map(plainRow))}
       ${adviceSection('Going well', ADVICE_GOOD.flatMap(f => f(x)).slice(0, 3).map(plainRow))}
       ${hidden ? `<button class="btn secondary" data-adviceback style="margin-bottom:12px">Show ${hidden} hidden ${hidden === 1 ? 'suggestion' : 'suggestions'}</button>` : ''}
+      <div class="card set-card"><ul class="list"><li><button type="button" class="set-row" data-page="advisorset"><span class="emoji">⚙️</span><span class="set-name">Advisor settings</span><span class="set-value">Keep ${safeMonths()} ${safeMonths() === 1 ? 'month' : 'months'}</span><span class="muted">›</span></button></li></ul></div>
       <p class="small muted advisor-note">Worked out on this phone from your own entries. The advisor sends nothing out. Its suggestions are general, so decide what fits you.</p></div>`;
 }
 function showHiddenAdvice() {

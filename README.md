@@ -22,6 +22,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - Advisor: suggestions worked out on the phone, such as a category above usual, a budget that will run out, bills your balance may not cover, and too little safety money (`advisor.js`)
 - The advisor's plan for the month: usual income less bills and everyday spending, which can become your budgets with one tap (`advisor-plan.js`)
 - Advisor checks on savings, investments, card bills, and money lent or borrowed (`advisor-savings.js`)
+- Advisor settings: how many months of spending to keep at hand, and a phone reminder when the new plan is ready (`advisor-settings.js`)
 - Return per year for each investment, judged against a savings rate you choose (`returns.js`)
 - Search across all months, with filters (`search.js`)
 - Automatic daily backup to your own Google Drive, through the same script as the monthly statement (`drive-backup.js`)
