@@ -536,6 +536,7 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
 .plan-table td, .plan-table thead th:not(:first-child) { text-align: right; padding-right: 0; padding-left: 8px; white-space: nowrap; }
 .plan-table tbody td:nth-child(2) { font-weight: 400; color: var(--muted); }
 .plan-table tbody th { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 360px) { .plan-table { font-size: .82rem; } .plan-table thead th { font-size: .75rem; } .plan-table td, .plan-table thead th:not(:first-child) { padding-left: 6px; } }
 .advisor-note { margin: 0 6px 12px; }
 .section > h2 { margin-top: 12px; }
 

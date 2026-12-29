@@ -70,5 +70,5 @@ test('the plan is readable and easy to tap on a small phone', () => using(data({
   await page.setViewportSize({ width: 320, height: 640 });
   await checkScreen(page, '#view');
   await page.click('[data-useplan]'); await checkScreen(page, '#sheet');
-  await page.addStyleTag({ content: '.plan-table { letter-spacing: .12em; }' }); await checkScreen(page, '#sheet', 'a phone with wide letters');
+  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans", sans-serif !important; } .plan-table { letter-spacing: .12em; }' }); await checkScreen(page, '#sheet', 'a phone with wide letters');
 }));
