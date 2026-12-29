@@ -535,6 +535,7 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
 .plan-used { margin: 10px 0 0; font-weight: 700; }
 .plan-table td, .plan-table thead th:not(:first-child) { text-align: right; padding-right: 0; padding-left: 8px; white-space: nowrap; }
 .plan-table tbody td:nth-child(2) { font-weight: 400; color: var(--muted); }
+.plan-table tbody th { white-space: normal; overflow-wrap: anywhere; }
 .advisor-note { margin: 0 6px 12px; }
 .section > h2 { margin-top: 12px; }
 
