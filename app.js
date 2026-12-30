@@ -1089,11 +1089,10 @@ const VIEWS = {
     const accs = db.accounts.filter(a => !a.closed || Math.abs(accountBalance(a.id)) > 0.5);
     return `${updateCard()}${anythingDue() ? dueCard() + backupReminder() : backupReminder() + dueCard()}
       <div class="card money-card">
-        <div class="money-label">Your money</div>
-        <div class="money-total">${secret(totalInAccounts())}</div>
+        <div class="money-head"><div class="grow"><div class="money-label">Your money</div>
+          <div class="money-total">${secret(totalInAccounts())}</div></div>${advisorButton()}</div>
         <ul class="list money-list">${moneyRows(accs)}</ul>
       </div>
-      ${advisorCard()}
       ${monthCard(r, f, byCategory(month))}
       ${budgetCard()}
       <div class="card">
@@ -1224,7 +1223,7 @@ const SETTINGS_PAGES = {
           <li class="tap" data-cat="${esc(c.id)}"><div class="emoji">${esc(c.emoji)}</div><div class="grow title">${esc(c.name)}</div><span class="muted">›</span></li>`).join('')}</ul>
       </div>` },
   budgets: { title: 'Budgets', html: () => budgetForm(), mount: el => mountBudgetForm(el), keep: true, asks: true },
-  advisor: { title: 'Advisor', sub: 'What to do next with your money', html: () => advisorPage() },
+  advisor: { title: 'Advisor', sub: 'What to do next with your money', html: () => advisorPage(), mount: () => AdviceSeen.set(adviceNow(adviceFigures()).map(hiddenKey)) },
   advisorset: { title: 'Advisor settings', sub: 'Safety money and reminder', html: () => advisorSettingsPage(), mount: el => mountAdvisorSettings(el) },
   recurring: { title: 'Recurring entries', html: () => recurringPage(), mount: el => mountRecurringPage(el) },
   backup: { title: 'Backup', html: () => driveCard() + backupCard() },
