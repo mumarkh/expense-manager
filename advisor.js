@@ -273,14 +273,17 @@ const adviceRow = a => {
     <div class="grow"><div class="entry-name">${a.title(secretText)}</div><div class="small muted">${a.text(secretText)}</div><span class="badge ${cls}">${tag}</span></div><span class="muted">›</span></li>`;
 };
 
-/** On Home: the first suggestion, or one calm line. */
-function advisorCard() {
+/** Which suggestions were on the Advisor page when it was last opened. Kept on this phone only, so looking is not a change to back up. */
+const AdviceSeen = {
+  key: 'expense-manager-advice-seen',
+  get() { try { const v = JSON.parse(localStorage.getItem(this.key)); return Array.isArray(v) ? v : []; } catch (e) { return []; } },
+  set(keys) { try { localStorage.setItem(this.key, JSON.stringify(keys)); } catch (e) { /* the number stays */ } },
+};
+/** On Home, next to the balance: opens the advisor, and counts the suggestions not looked at yet. */
+function advisorButton() {
   if (!db.entries.length) return '';
-  const x = adviceFigures(), found = adviceNow(x);
-  if (!found.length) return `<div class="card due-card calm" id="advisor-card"><ul class="list"><li class="tap" data-page="advisor"><div class="emoji">💡</div>
-      <div class="grow"><div class="entry-name">Advisor</div><div class="small muted">${x.usual ? 'Nothing needs your attention now' : 'Getting to know your spending'}</div></div><span class="muted">›</span></li></ul></div>`;
-  return `<div class="card" id="advisor-card"><div class="card-top"><h2>Advisor</h2><button class="link-btn" data-page="advisor">${found.length > 1 ? `All ${found.length} suggestions` : 'Open'} ›</button></div>
-      <ul class="list">${adviceRow(found[0])}</ul></div>`;
+  const seen = AdviceSeen.get(), n = adviceNow(adviceFigures()).filter(a => !seen.includes(hiddenKey(a))).length;
+  return `<button type="button" id="advisor-btn" data-page="advisor" aria-label="Advisor${n ? `, ${n} new ${n === 1 ? 'suggestion' : 'suggestions'}` : ''}"><i class="ic ic-bulb"></i>${n ? `<span class="count" aria-hidden="true">${n}</span>` : ''}</button>`;
 }
 
 const adviceSection = (title, rows) => (rows.length ? `<div class="card section"><h2>${title}</h2><ul class="list">${rows.join('')}</ul></div>` : '');

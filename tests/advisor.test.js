@@ -14,6 +14,9 @@ const text = (page, sel) => page.$eval(sel, e => e.innerText.replace(/\s+/g, ' '
 const months = (extra = [], more = {}) => baseData({ settings: { openingDate: '2026-09-01', setupDone: true, welcomeSeen: true, lastAccount: 'hbl' },
   entries: ['2026-09', '2026-10', '2026-11'].flatMap(m => [salary(200000, m + '-01'), spend(60000, m + '-02', 'home'), spend(30000, m + '-10', 'groceries'), spend(10000, m + '-12', 'dining')]).concat(extra), ...more });
 const rich = { accounts: [{ id: 'hbl', name: 'HBL', kind: 'bank', emoji: '🏦', opening: 0 }, { id: 'cash', name: 'CASH', kind: 'cash', emoji: '💵', opening: 0 }] };
+/** The first suggestion, on the Advisor page. */
+const FIRST = '#view [data-advice]';
+const first = async page => { if (await page.$('#advisor-btn')) await page.click('#advisor-btn'); return text(page, FIRST); };
 const keys = page => page.evaluate(() => adviceNow(adviceFigures()).map(hiddenKey));
 async function using(data, day, fn) {
   const { page, context, errors } = await openApp(data, at(day));
@@ -24,8 +27,8 @@ async function using(data, day, fn) {
 
 test('a category above usual is found, explained, and gets a limit with one tap', () => using(months([salary(200000, '2026-12-01'), ...[4, 5, 11, 12].map(d => spend(6000, `2026-12-${String(d).padStart(2, '0')}`, 'dining'))], rich), '2026-12-22', async page => {
   assert.deepEqual(await keys(page), ['rise:dining@2026-12']);
-  assert.match(await text(page, '#advisor-card'), /Dining & outings is Rs 14,000 above usual Rs 24,000 this month\. You usually spend Rs 10,000\. Act now/);
-  await page.click('#advisor-card li .tap-in');
+  assert.match(await first(page), /Dining & outings is Rs 14,000 above usual Rs 24,000 this month\. You usually spend Rs 10,000\. Act now/);
+  await page.click(`${FIRST} .tap-in`);
   const s = await text(page, '#sheet');
   assert.match(s, /4 of 4 were on Friday to Sunday Together Rs 24,000/);
   assert.match(s, /about 3 fewer purchases One costs you Rs 6,000/);
@@ -45,15 +48,15 @@ test('small rises, new categories, recurring bills and zakat raise nothing', () 
 
 test('one big month does not change what is usual, and with little history the month is named', async () => {
   const odd = months([spend(500000, '2026-10-20', 'dining'), spend(24000, '2026-12-05', 'dining')], { accounts: [{ ...rich.accounts[0], opening: 2000000 }] });
-  await using(odd, '2026-12-22', async page => assert.match(await text(page, '#advisor-card'), /Rs 14,000 above usual/));
+  await using(odd, '2026-12-22', async page => assert.match(await first(page), /Rs 14,000 above usual/));
   const short = months([spend(24000, '2026-12-05', 'dining')], { accounts: [{ ...rich.accounts[0], opening: 900000 }] });
   short.settings.openingDate = '2026-10-15'; short.entries = short.entries.filter(e => e.date >= '2026-10-15');
-  await using(short, '2026-12-22', async page => assert.match(await text(page, '#advisor-card'), /Rs 14,000 more than in November.*In November you spent Rs 10,000/));
+  await using(short, '2026-12-22', async page => assert.match(await first(page), /Rs 14,000 more than in November.*In November you spent Rs 10,000/));
 });
 
 test('the first week still looks at the month before', () => using(months([salary(200000, '2026-12-01'), spend(24000, '2026-12-05', 'dining')], rich), '2027-01-03', async page => {
   assert.ok((await keys(page)).includes('rise:dining@2026-12'));
-  assert.match(await text(page, '#advisor-card'), /Rs 24,000 in December/);
+  assert.match(await first(page), /Rs 24,000 in December/);
   await page.clock.setFixedTime(new Date('2027-01-08T10:00:00'));
   assert.ok(!(await keys(page)).includes('rise:dining@2026-12'));
 }));
@@ -72,17 +75,17 @@ test('a budget that is over, or will run out at this pace', () => using(months([
 test('many small purchases are added up', () => using(months([salary(200000, '2026-12-01'), ...Array.from({ length: 16 }, (_, i) => spend(900, `2026-12-${10 + i % 9}`, i % 4 ? 'other' : 'transport'))],
   rich), '2026-12-22', async page => {
   assert.deepEqual(await keys(page), ['small@2026-12']);
-  assert.match(await text(page, '#advisor-card'), /Small purchases add up to Rs 14,400 16 of up to Rs 1,000 each/);
+  assert.match(await first(page), /Small purchases add up to Rs 14,400 16 of up to Rs 1,000 each/);
 }));
 
 test('spending more than earned comes first, and saving less each month is noticed', async () => {
   await using(months([salary(200000, '2026-12-01'), spend(230000, '2026-12-05', 'renovation')], { accounts: [{ ...rich.accounts[0], opening: 900000 }] }), '2026-12-22', async page => {
     assert.equal((await keys(page))[0], 'overspent@2026-12');
-    assert.match(await text(page, '#advisor-card'), /You spent Rs 30,000 more than you earned Rs 230,000 spent and Rs 200,000 earned this month/);
+    assert.match(await first(page), /You spent Rs 30,000 more than you earned Rs 230,000 spent and Rs 200,000 earned this month/);
   });
   await using(months([spend(20000, '2026-10-20', 'other'), spend(50000, '2026-11-20', 'other')], { accounts: [{ ...rich.accounts[0], opening: 200000 }] }), '2026-12-22', async page => {
     assert.deepEqual(await keys(page), ['savingless@2026-12']);
-    assert.match(await text(page, '#advisor-card'), /50% of your income in September, 40% in October and 25% in November/);
+    assert.match(await first(page), /50% of your income in September, 40% in October and 25% in November/);
   });
 });
 
@@ -91,9 +94,9 @@ test('bills before the next income are added up against your money', () => {
   return using(baseData({ accounts: [{ id: 'hbl', name: 'HBL', kind: 'bank', emoji: '🏦', opening: 50000 }], entries: [spend(1000, '2026-12-20', 'home')], settings: { openingDate: '2026-12-15', setupDone: true, welcomeSeen: true },
     recurring: [rec('Rent', 'sendpay', 40000, '2026-12-25', { categoryId: 'home' }), rec('School', 'sendpay', 15000, '2026-12-28', { categoryId: 'education' }), rec('Pay', 'salary', 200000, '2027-01-01'), rec('Late', 'sendpay', 99000, '2027-01-02', { categoryId: 'home' })] }), '2026-12-22', async page => {
     assert.deepEqual(await keys(page), ['short@2026-12']);
-    assert.match(await text(page, '#advisor-card'), /You may be Rs •••• short before your next income School on 28 Dec is the first/, 'balances stay hidden');
+    assert.match(await first(page), /You may be Rs •••• short before your next income School on 28 Dec is the first/, 'balances stay hidden');
     await page.click('#eye-all');
-    assert.match(await text(page, '#advisor-card'), /You may be Rs 6,000 short/);
+    assert.match(await first(page), /You may be Rs 6,000 short/);
     await page.evaluate(() => { db.recurring[2].next = '2026-12-22'; });
     assert.deepEqual(await keys(page), [], 'nothing on the day the income is due');
   });
@@ -101,8 +104,8 @@ test('bills before the next income are added up against your money', () => {
 
 test('safety money: months covered, how long it takes, and a savings target from it', () => using(months([], { accounts: [{ ...rich.accounts[0], opening: -180000 }] }), '2026-12-22', async page => {
   await page.click('#eye-all'); // 3 x 100,000 saved, less 180,000 at the start
-  assert.match(await text(page, '#advisor-card'), /Your accounts would cover 1\.2 months/);
-  await page.click('#advisor-card li .tap-in');
+  assert.match(await first(page), /Your accounts would cover 1\.2 months/);
+  await page.click(`${FIRST} .tap-in`);
   assert.match(await text(page, '#sheet'), /3 months of spending is Rs 300,000.*You have Rs 120,000.*Keep Rs 100,000 a month in your accounts You would be there in about 2 months.*Rs 180,000 is still missing/);
   await page.click('#sheet [data-eye]');
   assert.match(await text(page, '#sheet'), /You have Rs ••••/);
@@ -111,7 +114,7 @@ test('safety money: months covered, how long it takes, and a savings target from
 }));
 
 test('suggestions can be hidden for a month, as planned, or for good, and brought back', () => using(months([salary(200000, '2026-12-01'), spend(24000, '2026-12-05', 'dining')], { accounts: [{ ...rich.accounts[0], opening: -300000 }] }), '2026-12-22', async page => {
-  await page.click('#advisor-card [data-page="advisor"]');
+  await page.click('#advisor-btn');
   assert.deepEqual(await keys(page), ['rise:dining@2026-12', 'cushion']);
   await page.click('[data-advice="rise:dining@2026-12"] .tap-in'); await page.click('#sheet [data-never]');
   await page.click('[data-advice="cushion"] .tap-in'); await page.click('#sheet [data-later]');
@@ -127,20 +130,19 @@ test('suggestions can be hidden for a month, as planned, or for good, and brough
   assert.ok(!(await keys(page)).includes('cushion'));
 }));
 
-test('the first weeks say what to do now, and an empty app shows no card', async () => {
+test('the first weeks say what to do now, and an empty app shows no icon', async () => {
   const d = baseData({ entries: [spend(1000, '2026-12-14', 'home')], settings: { openingDate: '2026-12-13', setupDone: true, welcomeSeen: true } });
   await using(d, '2027-01-16', async page => {
-    assert.match(await text(page, '#advisor-card'), /Advisor Getting to know your spending/);
-    await page.click('#advisor-card .tap-in');
+    await page.click('#advisor-btn');
     assert.match(await text(page, '#view'), /until 31 Jan\. 35 of 50 days/);
     assert.match(await text(page, '#view'), /What you can do now .*Add your monthly bills and salary.*Choose how much to save/);
   });
-  await using(baseData(), '2026-12-22', async page => assert.equal(await page.$('#advisor-card'), null));
+  await using(baseData(), '2026-12-22', async page => assert.equal(await page.$('#advisor-btn'), null));
 });
 
 test('a page opened from the advisor goes back to it, then to Home', () => using(baseData({ entries: [spend(1000, '2026-12-14', 'home')], settings: { openingDate: '2026-12-13', setupDone: true, welcomeSeen: true } }), '2026-12-22', async page => {
   const title = () => page.textContent('#title');
-  await page.click('#advisor-card .tap-in');
+  await page.click('#advisor-btn');
   assert.equal(await page.$eval('.tabs .active', b => b.dataset.tab), 'home');
   for (const back of [() => page.click('#back'), () => page.goBack()]) {
     await page.click('#view [data-page="budgets"]'); assert.equal(await title(), 'Budgets');
@@ -151,7 +153,7 @@ test('a page opened from the advisor goes back to it, then to Home', () => using
 }));
 
 test('a sheet button that opens a page leaves the back gesture in order', () => using(months([salary(200000, '2026-12-01'), spend(230000, '2026-12-05', 'renovation')], { accounts: [{ ...rich.accounts[0], opening: 900000 }] }), '2026-12-22', async page => {
-  await page.click('#advisor-card [data-page="advisor"]');
+  await page.click('#advisor-btn');
   await page.click('[data-advice^="overspent"] .tap-in'); await page.click('#sheet [data-act]');
   await page.waitForSelector('#b-target');
   await page.goBack(); await page.waitForSelector('[data-advice^="overspent"]');
@@ -177,4 +179,18 @@ test('the advisor is readable and easy to tap on a small phone', () => using(mon
   await checkScreen(page, '#view', 'Home');
   await page.evaluate(() => openSettingsPage('advisor')); await checkScreen(page, '#view', 'Advisor');
   for (const k of await keys(page)) { await page.evaluate(key => adviceDetail(key), k); await checkScreen(page, '#sheet', k); }
+}));
+
+test('the icon next to the balance counts what is new, and the number goes once the page was opened', () => using(months([salary(200000, '2026-12-01'), spend(24000, '2026-12-05', 'dining')], { accounts: [{ ...rich.accounts[0], opening: -300000 }] }), '2026-12-22', async page => {
+  const label = () => page.getAttribute('#advisor-btn', 'aria-label');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.click('#eye-all');
+  assert.equal(await text(page, '#advisor-btn'), '2'); assert.equal(await label(), 'Advisor, 2 new suggestions');
+  await checkScreen(page, '#view');
+  const saved = await page.evaluate(() => localStorage.getItem(STORE_KEY));
+  await page.click('#advisor-btn'); await page.click('#back');
+  assert.equal(await text(page, '#advisor-btn'), ''); assert.equal(await label(), 'Advisor');
+  assert.equal(await page.evaluate(() => localStorage.getItem(STORE_KEY)), saved, 'looking changes no saved data');
+  await page.evaluate(() => { db.budgets = { target: 0, limits: [{ categoryId: 'groceries', amount: 100 }] }; db.entries.push({ ...db.entries.find(e => e.categoryId === 'groceries'), id: 'new', date: '2026-12-20' }); render(); });
+  assert.equal(await label(), 'Advisor, 1 new suggestion');
 }));
