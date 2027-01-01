@@ -70,3 +70,44 @@ function beforeSheet() {
     };
   });
 }
+
+/* ---------------- A committee that began before the app ----------------
+   Its form also asks what was paid and received by the start date, and saves that as entries with `before: true`. */
+
+const committeeBeforeFields = () => `<div id="m-old" class="old-part" hidden>
+  <div class="title" id="m-old-title"></div><p class="hint">Already in your starting balance, so your bank and cash stay the same.</p>
+  <div class="row"><div class="field grow"><label for="m-paid">Installments paid</label><input id="m-paid" inputmode="numeric" maxlength="3"></div>
+    <div class="field grow"><label for="m-got">Payout received</label><input id="m-got" data-money inputmode="decimal" placeholder="Rs 0"></div></div>
+  <p class="hint" id="m-old-sum" aria-live="polite"></p></div>`;
+
+/** Runs those fields in the committee form `s`. Figures are suggested from the months until they are typed over,
+    but only for a new committee: renaming one must not add entries nobody asked for. */
+function committeeBefore(s, existing) {
+  const at = id => s.querySelector('#m-' + id), typed = new Set(existing ? ['m-paid', 'm-got'] : []), whole = v => (/^\s*\d+\s*$/.test(v) ? Number(v) : NaN);
+  // Not when its old entries are already there, or they would be counted twice.
+  const recorded = existing && db.entries.some(e => e.committeeId === existing.id && (e.before === true || e.date < startDay()));
+  const first = startDay().slice(0, 7);
+  const applies = () => !recorded && isValidMonth(at('start').value) && at('start').value < first;
+  const show = ev => {
+    if (ev && ['m-paid', 'm-got'].includes(ev.target.id)) typed.add(ev.target.id);
+    at('old').hidden = !applies(); if (at('old').hidden) return;
+    at('old-title').textContent = `Before you started the app (${fullDate(startDay())})`;
+    const start = at('start').value, months = whole(at('months').value) || 0, turn = whole(at('turn').value) || 1, each = parseAmount(at('inst').value) || 0;
+    let gone = 0; while (gone < months && addMonths(start, gone) < first) gone++;
+    if (!typed.has('m-paid')) at('paid').value = gone;
+    if (!typed.has('m-got')) at('got').value = turn <= gone && each ? withCommas(String(round2(each * months))) : '';
+    const none = !at('paid').value && !at('got').value, paid = whole(at('paid').value || '0'), got = parseSigned(at('got').value || '0'), net = paid * each - got;
+    at('old-sum').textContent = none || !each || !(paid <= months) || got === null ? '' : `${paid} of ${months} paid. ${net < 0 ? `You still have ${money(-net)} to pay back.` : `Your money in it: ${money(net)}.`}`;
+  };
+  /** The entries to add for committee `c`, or null when a figure is wrong. */
+  const entries = c => {
+    if (!applies()) return [];
+    const paid = whole(at('paid').value || '0'), got = parseSigned(at('got').value || '0');
+    if (!(paid <= c.months)) { toast(`Installments paid can be 0 to ${c.months}`); at('paid').focus(); return null; }
+    if (got === null || got < 0) { toast('Check the payout received'); at('got').focus(); return null; }
+    const day = n => { const d = addMonths(c.startMonth, n) + '-01'; return d < startDay() ? d : startDay(); };
+    const make = (type, action, amount, date) => ({ id: uid(), type, action, amount, date, note: '', committeeId: c.id, before: true, createdAt: new Date().toISOString(), origin: 'manual' });
+    return [...Array.from({ length: paid }, (_, i) => make('committee_pay', 'cpay', c.installment, day(i))), ...(got ? [make('committee_receive', 'cpayout', got, day(c.payoutTurn - 1))] : [])];
+  };
+  return { show, entries };
+}
