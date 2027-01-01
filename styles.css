@@ -391,6 +391,8 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .pick-list .field { padding: 2px 0 2px 46px; }
 .form-rows { margin-top: 8px; }
 .form-row { position: relative; width: 100%; min-height: 52px; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; display: flex; align-items: center; gap: 10px; }
+.form-row[hidden] { display: none; }
+.before-row { padding: 8px 0; }
 .form-row:last-child { border-bottom: 0; }
 .form-row .l { flex: none; width: 62px; font-size: .9rem; color: var(--muted); }
 .form-row .title { font-weight: 600; }
@@ -562,3 +564,4 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
 .huge-text .set-value { display: none; }
 .huge-text .set-name { flex: 1; min-width: 0; }
 .huge-text .money-total .amt { font-size: 1.45rem; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
