@@ -10,16 +10,23 @@ const spend = (amount, date, categoryId) => entry('expense', amount, date, { acc
 const salary = (amount, date) => entry('income', amount, date, { accountId: 'hbl', source: 'salary', action: 'salary' });
 const budgets = { target: 50000, limits: [{ categoryId: 'groceries', amount: 40000 }, { categoryId: 'dining', amount: 10000 }, { categoryId: 'transport', amount: 20000 }] };
 const text = (page, sel) => page.$eval(sel, e => e.innerText.replace(/\s+/g, ' '));
+const openBudgets = page => page.click('#budget-card [data-budgetopen]');
 
 test('Home shows what can still be spent, with limits that are over first', async () => {
   const { page, context, errors } = await openApp(baseData({ budgets, entries: [salary(180000, '2026-12-01'), spend(32000, '2026-12-05', 'groceries'), spend(11200, '2026-12-06', 'dining'),
     spend(5000, '2026-12-07', 'transport'), spend(9999, '2026-11-07', 'transport')] }), at);
+  assert.match(await text(page, '#budget-card'), /^ ?🎯 December budgets 1 over limit, 1 nearly used Rs 81,800 left to spend ?$/, 'one line until opened');
+  assert.deepEqual(await page.evaluate(() => { const b = budgetStatus('2026-12').limits; return [b.slice(0, 1), b.slice(1), b.slice(2), []].map(limitsInBrief); }),
+    ['<span class="bad">Dining &amp; outings over limit</span>', 'Groceries nearly used', 'All within limits', '']);
+  assert.ok(await page.$eval('#budget-card', c => c.offsetHeight < 110 && !c.nextElementSibling), 'small, and last on Home');
+  await openBudgets(page);
   const card = await text(page, '#budget-card');
   assert.match(card, /December budgets 9 days to go/);
+  assert.equal(card.match(/81,800/g).length, 1, 'each figure once');
   assert.match(card, /You can still spend Rs 81,800 and reach your savings target of Rs 50,000/);
   assert.match(card, /Dining & outings Rs 1,200 over.*Groceries Rs 8,000 left.*Transport & fuel Rs 15,000 left/);
   assert.deepEqual(await page.$$eval('.budget-bar', b => b.map(x => x.className.split(' ').pop())), ['over', 'near', 'ok']);
-  await page.click('#budget-card li');
+  await page.click('#budget-card [data-spend]');
   assert.match(await text(page, '#sheet'), /Dining & outings/);
   assert.deepEqual(errors, []);
   await context.close();
@@ -27,11 +34,16 @@ test('Home shows what can still be spent, with limits that are over first', asyn
 
 test('before the salary comes in, last month\'s income is used and named', async () => {
   const { page, context } = await openApp(baseData({ budgets: { target: 50000, limits: [] }, entries: [salary(100000, '2026-11-30'), spend(60000, '2026-12-02', 'home')] }), at);
+  assert.match(await text(page, '#budget-card'), /By Nov 2026 income Rs 10,000 short of target/);
+  await openBudgets(page);
   const card = await text(page, '#budget-card');
   assert.match(card, /Short of your savings target by Rs 10,000/);
   assert.match(card, /Based on your Nov 2026 income/);
   await page.evaluate(() => { db.entries = []; render(); });
   assert.match(await text(page, '#budget-card'), /Add your income/);
+  await page.focus('#budget-card .tap-in');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Enter'); // the line keeps the focus, so the keyboard can open and close it
+  assert.match(await text(page, '#budget-card'), /December budgets No income yet ?$/);
   await context.close();
 });
 
@@ -51,6 +63,7 @@ test('budgets are set from Settings, with the usual spending of the last 3 full 
   assert.deepEqual(await page.evaluate(() => db.budgets), { target: 20000, limits: [{ categoryId: 'groceries', amount: 5000 }] });
   assert.match(await text(page, '[data-page="budgets"]'), /2 set/);
   await page.reload(); await page.waitForSelector('#budget-card');
+  await openBudgets(page);
   await page.click('[data-page="budgets"]');
   assert.equal(await page.inputValue('[data-limit="groceries"]'), '5,000');
   await page.fill('[data-limit="groceries"]', '0'); await page.fill('#b-target', '');
@@ -96,6 +109,7 @@ test('budgets are readable and easy to tap on a small phone', async () => {
     { beforeLoad: p => p.clock.setFixedTime(new Date('2026-12-22T10:00:00')) });
   await page.setViewportSize({ width: 320, height: 640 });
   await checkScreen(page, '#view');
+  await openBudgets(page); await checkScreen(page, '#view');
   await page.evaluate(() => budgetForm()); await checkScreen(page, '#sheet');
   await page.evaluate(() => entryForm(null, { action: 'pos', categoryId: 'groceries', amount: '500' })); await checkScreen(page, '#sheet');
   await context.close();

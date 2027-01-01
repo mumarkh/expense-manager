@@ -879,7 +879,7 @@ function spendingCompareCard(kind, c) {
 // Balances start hidden on every launch; one eye in the top bar shows or hides them all.
 const ui = { tab: 'home', reportKind: 'month', reportAnchor: new Date(), reportBar: null, reportView: 'spending', reportOpen: null, historyAnchor: new Date(), historyAcc: 'all',
   historyDays: {}, // days the user opened or closed in History (date: true or false); otherwise only the newest day is open
-  showAmounts: false, hasSecrets: false, banksOpen: false,
+  showAmounts: false, hasSecrets: false, banksOpen: false, budgetsOpen: false,
   search: null, // what is searched for on the History tab, or null
   settingsPage: null, // a key of SETTINGS_PAGES, or null for the list
   pageFrom: 'settings', pageScroll: 0,
@@ -1099,11 +1099,11 @@ const VIEWS = {
         <ul class="list money-list">${moneyRows(accs)}</ul>
       </div>
       ${monthCard(r, f, byCategory(month))}
-      ${budgetCard()}
       <div class="card">
         <div class="card-top"><h2>Recent</h2>${recent.length ? '<button class="link-btn" data-go="history">See all ›</button>' : ''}</div>
         ${recent.length ? `<ul class="list">${recent.map(e => entryRow(e)).join('')}</ul>` : '<div class="empty">Nothing recorded yet.</div>'}
-      </div>`;
+      </div>
+      ${budgetCard()}`;
   },
 
   history() {
@@ -2468,6 +2468,7 @@ const VIEW_ACTIONS = {
   kind: v => { ui.reportBar = null; ui.reportKind = v; ui.reportAnchor = new Date(); render(); },
   repview: v => { ui.reportView = v; render(); },
   repopen: v => { ui.reportOpen = ui.reportOpen === v ? null : v; render(); },
+  budgetopen: () => { ui.budgetsOpen = !ui.budgetsOpen; render(); $('#budget-card .tap-in').focus({ preventScroll: true }); },
   oldentries: () => beforeSheet(),
   savedmonth: () => showReport('savings'),
   person: v => personDetail(v),

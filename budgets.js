@@ -44,30 +44,44 @@ function budgetStatus(ym) {
   return { target: db.budgets.target, income, incomeFrom: income ? from : '', noIncome: !income, left: income - db.budgets.target - f.spent, limits };
 }
 
-/** The card on Home. Empty until a target or a limit is set. */
+/** What needs attention in the limits, short enough for one line: a single one by name, more as counts. */
+function limitsInBrief(limits) {
+  const over = limits.filter(l => l.state === 'over'), near = limits.filter(l => l.state === 'near');
+  if (!over.length && !near.length) return limits.length ? 'All within limits' : '';
+  if (over.length + near.length === 1) return over.length ? `<span class="bad">${esc(over[0].cat.name)} over limit</span>` : `${esc(near[0].cat.name)} nearly used`;
+  return [over.length && `<span class="bad">${over.length} over limit</span>`, near.length && `${near.length} nearly used`].filter(Boolean).join(', ');
+}
+
+/** The budgets on Home: one line that says what needs attention, and everything else once it is opened. Empty until a target or a limit is set. */
 function budgetCard() {
   if (!hasBudgets()) return '';
-  const ym = today().slice(0, 7), b = budgetStatus(ym);
+  const ym = today().slice(0, 7), b = budgetStatus(ym), open = ui.budgetsOpen, over = b.left < 0;
   const days = daysIn({ start: parseDate(today()), end: monthRange(ym).end }) - 1;
   const month = MONTHS_FULL[Number(ym.slice(5)) - 1];
-  let head = '';
-  if (b.target && b.noIncome) head = '<p class="hint" style="margin-top:0">Add your income to see what you can still spend.</p>';
-  else if (b.target) {
-    const over = b.left < 0;
-    head = `<div class="budget-left"><div class="small muted">${over ? 'Short of your savings target by' : 'You can still spend'}</div>
+  const based = b.incomeFrom ? `Based on your ${esc(monthLabel(b.incomeFrom))} income, as none is recorded this month` : '';
+  const sub = open ? (days ? `${days} ${days === 1 ? 'day' : 'days'} to go` : 'Last day')
+    : [limitsInBrief(b.limits), b.target && b.noIncome ? 'No income yet' : b.target && b.incomeFrom ? `By ${esc(monthLabel(b.incomeFrom))} income` : ''].filter(Boolean).join(' · ');
+  // Each figure is shown once: opened, the amount moves from the line into the box below it.
+  const side = open || !b.target || b.noIncome ? '' : `<div class="right"><div class="amt ${over ? 'bad' : ''}">${money(Math.abs(b.left))}</div><div class="small muted">${over ? 'short of target' : 'left to spend'}</div></div>`;
+  return `<div class="card" id="budget-card"><ul class="list">
+        <li class="tap fold ${open ? 'open' : ''}" data-budgetopen aria-expanded="${open}"><div class="emoji">🎯</div>
+          <div class="grow"><div class="entry-name">${esc(month)} budgets</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>${side}<span class="chev muted">${ICON.chevron}</span></li></ul>
+        ${open ? budgetDetails(b, based) : ''}
+      </div>`;
+}
+function budgetDetails(b, based) {
+  const over = b.left < 0;
+  const head = !b.target ? '' : b.noIncome ? '<p class="hint" style="margin-top:0">Add your income to see what you can still spend.</p>'
+    : `<div class="budget-left"><div class="small muted">${over ? 'Short of your savings target by' : 'You can still spend'}</div>
         <div class="budget-sum ${over ? 'bad' : ''}">${money(Math.abs(b.left))}</div>
-        <div class="small muted">${over ? `Your target is ${money(b.target)}` : `and reach your savings target of ${money(b.target)}`}${b.incomeFrom ? `. Based on your ${esc(monthLabel(b.incomeFrom))} income, as none is recorded this month` : ''}</div></div>`;
-  }
-  return `<div class="card" id="budget-card">
-        <div class="row between"><h2>${esc(month)} budgets</h2><span class="small muted">${days ? `${days} ${days === 1 ? 'day' : 'days'} to go` : 'Last day'}</span></div>
-        ${head}
+        <div class="small muted">${over ? `Your target is ${money(b.target)}` : `and reach your savings target of ${money(b.target)}`}${based && `. ${based}`}</div></div>`;
+  return `${head}
         ${b.limits.length ? `<ul class="list">${b.limits.map(l => `
           <li class="tap" data-spend="cat:${esc(l.id)}" data-period="home"><div class="emoji">${esc(l.cat.emoji)}</div>
             <div class="grow"><div class="row between"><span class="title">${esc(l.cat.name)}</span><span class="amt ${l.state === 'over' ? 'bad' : ''}">${money(Math.abs(l.left))} ${l.state === 'over' ? 'over' : 'left'}</span></div>
             <div class="bar budget-bar ${l.state}"><div style="width:${Math.min(100, l.used * 100)}%"></div></div>
             <div class="small muted">${money(l.spent)} of ${money(l.limit)}</div></div></li>`).join('')}</ul>` : ''}
-        <button class="btn secondary" data-page="budgets">Change budgets</button>
-      </div>`;
+        <button class="btn secondary" data-page="budgets">Change budgets</button>`;
 }
 
 /** Said in the entry form before an expense goes over a limit or close to it. Returns HTML, or '' when there is nothing to say. */
