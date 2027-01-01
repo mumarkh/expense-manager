@@ -475,7 +475,8 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 
 /* Budgets */
 #f-budget:not(:empty) { margin-top: 12px; }
-.budget-left { background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; }
+#budget-card > .list:first-child .tap-in { padding: 0; min-height: 48px; }
+.budget-left { margin-top: 10px; background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-bottom: 6px; }
 .budget-sum { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 #budget-card .btn { margin-top: 8px; }
 .budget-bar > div { background: var(--good); }

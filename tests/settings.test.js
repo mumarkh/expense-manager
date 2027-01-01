@@ -42,6 +42,7 @@ test('every row opens the same way: a page with a back arrow, never a sheet', as
 test('a page opened from Home goes back to the same place on Home', async () => {
   const { page, context, errors } = await openApp(baseData({ budgets: { target: 5000, limits: [] } }));
   await page.setViewportSize({ width: 360, height: 400 });
+  await page.click('#budget-card [data-budgetopen]');
   for (const back of [() => page.click('#back'), () => page.goBack()]) {
     await page.click('#budget-card [data-page="budgets"]');
     assert.equal(await title(page), 'Budgets');
