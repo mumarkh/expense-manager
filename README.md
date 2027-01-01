@@ -9,6 +9,7 @@ A small personal app to track expenses, savings and investments in PKR. It is an
 - A new entry asks what happened first: Spent (with a category), Received (salary, transfer, lent money returned, committee payout, investment money back, other) or Moved (ATM withdrawal to cash, own account, committee installment, investment, lending). Only Spent counts as spending
 - Saved each month = income − spending, split into what stayed in accounts, committees, lending and investments
 - Lending ledger per person with write-off; committees with installments, payout turn and what is still owed
+- Loans, borrowing, committees and investments from before the start date: marked as already in the starting balance, they count in what is owed but leave the balances alone (`before.js`)
 - Zakat helper: 2.5% of what you owned on your zakat date, with payments and a yearly reminder by the Islamic calendar (`zakat.js`)
 - Credit cards: purchases count when made, bills with a reminder, what is owed kept apart from your money (`cards.js`)
 - Money borrowed from people: not income, paid back without counting as spending, with a pay-back reminder (`borrow.js`)

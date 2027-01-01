@@ -82,7 +82,7 @@ function hostileBackup(p) {
 
 test('hostile backup: no payload runs on any screen or detail sheet', async () => {
   for (const p of PAYLOADS) {
-    const { page, context, errors } = await openApp(baseData());
+    const { page, context, errors } = await openApp(baseData(), { beforeLoad: x => x.clock.setFixedTime(new Date('2026-12-22T10:00:00')) });
     await importFile(page, hostileBackup(p));
     assert.equal(await page.evaluate(() => db.entries.length), 6, 'readable entries were restored');
     await visitAll(page);
@@ -238,7 +238,7 @@ test('content security policy blocks inline scripts and outside connections', as
 });
 
 test('no third-party code, trackers or remote resources are loaded', () => {
-  for (const f of ['app.js', 'recurring.js', 'borrow.js', 'cards.js', 'zakat.js', 'backup.js', 'budgets.js', 'returns.js', 'search.js', 'drive-backup.js', 'lock.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
+  for (const f of ['app.js', 'recurring.js', 'borrow.js', 'cards.js', 'zakat.js', 'before.js', 'backup.js', 'budgets.js', 'returns.js', 'search.js', 'drive-backup.js', 'lock.js', 'statement.js', 'statement-pdf.js', 'statement-mail.js', 'sw.js', 'styles.css', 'manifest.webmanifest']) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
     const urls = src.match(/https?:\/\/[^\s'")]+/g) || [];
     assert.deepEqual(urls, [], `${f} references outside URLs`);
@@ -259,6 +259,6 @@ test('service worker only caches this site, GET requests, and successful respons
 });
 
 test('no use of eval, new Function, document.write or string timers in the app', () => {
-  const app = ['app.js', 'recurring.js', 'borrow.js', 'cards.js', 'zakat.js', 'backup.js', 'budgets.js', 'returns.js', 'search.js', 'drive-backup.js', 'lock.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
+  const app = ['app.js', 'recurring.js', 'borrow.js', 'cards.js', 'zakat.js', 'before.js', 'backup.js', 'budgets.js', 'returns.js', 'search.js', 'drive-backup.js', 'lock.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
   assert.doesNotMatch(app, /\beval\(|new Function\(|document\.write|setTimeout\(\s*['"`]/);
 });

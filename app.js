@@ -24,6 +24,7 @@
    - zakat:       zakat date and choices (see zakat.js)
    - advice:      suggestions the person has hidden (see advisor.js)
    - recurring:   bills, salary and so on that repeat (see recurring.js)
+   An entry with `before: true` was already in the starting balances, see before.js.
    Fields `origin` and `ref` on entries, and `number` on accounts, are kept
    for phase 2 (reading bank SMS in the Android version).
    ============================================================ */
@@ -227,7 +228,8 @@ function shiftAnchor(kind, anchor, step) {
 }
 /** Whether there is a period to go forward to: up to now, or later when something is already recorded there. */
 const hasLater = r => { const next = isoDate(r.end); return next <= today() || db.entries.some(e => e.date >= next); };
-const inRange = (e, r) => e.date >= isoDate(r.start) && e.date < isoDate(r.end);
+/** Whether an entry belongs to period `r`. One from before the app (before.js) belongs to none. */
+const inRange = (e, r) => e.before !== true && e.date >= isoDate(r.start) && e.date < isoDate(r.end);
 
 /* ---------------- Storage & migration ---------------- */
 
@@ -420,6 +422,7 @@ function sanitize(d, out) {
     if (SOURCES.includes(e.source)) r.source = e.source;
     if (r.type === 'borrow' && isValidDate(e.payBy)) r.payBy = e.payBy;
     if (r.type === 'expense' && isValidDate(e.zakatFor)) r.zakatFor = e.zakatFor;
+    if (BEFORE_TYPES.includes(r.type) && typeof e.before === 'boolean') { r.before = e.before; if (r.before) delete r.accountId; }
     if (e.ref != null) r.ref = txt(e.ref, 100);
     if (e.recurringId != null && isValidDate(e.recurringDue)) { r.recurringId = txt(e.recurringId, 64); r.recurringDue = e.recurringDue; }
     return r;
@@ -542,7 +545,7 @@ const totalInAccounts = () => sum(moneyAccounts(), a => accountBalance(a.id));
 const byType = (list, type) => sum(list.filter(e => e.type === type));
 
 /** How an entry changes the total across all accounts (transfers between own accounts cancel out). */
-const netChange = e => CREDIT_TYPES.includes(e.type) ? e.amount : DEBIT_TYPES.includes(e.type) ? -e.amount : 0;
+const netChange = e => e.before === true ? 0 : CREDIT_TYPES.includes(e.type) ? e.amount : DEBIT_TYPES.includes(e.type) ? -e.amount : 0;
 
 /** Money in all accounts when period `r` began: starting balances plus everything before it. */
 function moneyAtStart(r) {
@@ -585,6 +588,7 @@ function availableList(a, f, startLabel) {
 
 /** Income, spending and where the savings went, for a list of entries. */
 function flows(list) {
+  list = list.filter(e => e.before !== true);
   const forgiven = byType(list, 'forgiven');
   const income = byType(list, 'income') + forgiven;
   const spent = byType(list, 'expense');
@@ -663,6 +667,7 @@ function entrySub(e, lead, dated) {
   const parts = lead ? [lead] : [];
   if (e.type === 'transfer' && e.method === 'atm') parts.push(`${accById(e.accountId).name} → ${accById(e.toAccountId).name}`);
   else if (e.accountId && (e.type !== 'transfer' || isCard(accById(e.toAccountId)))) parts.push(accById(e.accountId).name);
+  if (e.before === true) parts.push('Before the app');
   if (dated) parts.push(shortDate(e.date));
   return parts.join(' · ');
 }
@@ -1176,6 +1181,7 @@ const VIEWS = {
       <div class="card section"><ul class="list">${f.saved < 0
         ? row('data-savedmonth', '🌱', 'Used from earlier money', 'Spent more than the income this month', secret(-f.saved))
         : row('data-savedmonth', '🌱', 'Saved this month', f.income > 0 ? `${Math.round((f.saved / f.income) * 100)}% of income` : 'No income recorded yet', secret(f.saved))}</ul></div>
+      ${beforeNotice()}
       ${section('Investments', '<button class="link-btn" data-newinv>+ Add</button>', db.investments.map(i => {
         const s = investmentSummary(i);
         return row(`data-inv="${esc(i.id)}"`, '', esc(i.name), `${returnText(s)} <span class="badge ${s.status}">${STATUS_LABEL[s.status]}</span>`, secret(s.current));
@@ -1570,6 +1576,7 @@ function entryForm(existing, preset = {}) {
   if (existing && existing.type === 'forgiven') return forgivenEdit(existing);
   const st = existing ? { ...existing, action: actionOf(existing).id, amount: withCommas(String(existing.amount)) }
     : { accountId: defaultAccountId(), action: null, amount: '', date: today(), note: '', ...preset };
+  if (!st.accountId) st.accountId = defaultAccountId(); // one from before the app has none
   st.amount = withCommas(String(st.amount));
   const leaveCard = () => { // a card can only buy things and give cash
     if (isCard(accById(st.accountId))) st.accountId = (moneyAccounts().find(a => !a.closed && a.kind === 'bank') || moneyAccounts().find(a => !a.closed) || accById(st.accountId)).id;
@@ -1649,12 +1656,23 @@ function entryForm(existing, preset = {}) {
         ${formRow(st.open, 'account', st.mode === 'received' ? 'Into' : 'From', `${esc(acc.emoji || '')} ${esc(acc.name)}`, chipRow('accountId', usable(db.accounts).filter(a => !isCard(a) || st.mode === 'spent' || st.action === 'atm'), st.accountId))}
         ${st.mode === 'spent' && methods.length > 1 ? formRow(st.open, 'method', 'Paid by', esc(METHOD_LABEL[act.method]), chipRow('action', methods, st.action)) : ''}
         ${dateRow('f-date', st.date)}
+        <div class="form-row before-row" id="f-before" hidden></div>
         <label class="form-row"><span class="l">Note</span><input id="f-note" class="grow" value="${esc(st.note)}" placeholder="Optional, e.g. Imtiaz" maxlength="120"></label>
       </div>
       ${existing ? '<button type="button" class="btn danger" data-del style="margin-top:14px">Delete entry</button>' : ''}
       <div class="sheet-foot"><button class="btn" type="submit">${button}</button></div>
       </form>`;
+    showBefore(s);
     s.scrollTop = top;
+  };
+  const before = () => beforeChoice(st, st.action && actionById(st.action).type, existing);
+  /** Shows the switch of before.js when the date asks for it. In place, so a date being typed keeps the focus. */
+  const showBefore = s => {
+    const b = before(), el = s.querySelector('#f-before'), html = beforeSwitch(b), account = s.querySelector('[data-open="account"]');
+    if (el.dataset.now === String(b.can && b.on) && el.hidden === !b.can) return;
+    el.dataset.now = String(b.can && b.on); el.hidden = !b.can; el.innerHTML = html;
+    account.hidden = b.on;
+    if (b.on && st.open === 'account') { st.open = null; s.querySelector('.form-choices')?.remove(); account.setAttribute('aria-expanded', 'false'); }
   };
 
   const capture = s => {
@@ -1668,7 +1686,7 @@ function entryForm(existing, preset = {}) {
   openSheet('', s => {
     draw(s);
     if (!existing) setTimeout(() => s.querySelector('#f-amount')?.focus(), 50);
-    s.oninput = ev => { capture(s); showBudgetNote(s); };
+    s.oninput = ev => { capture(s); showBudgetNote(s); showBefore(s); };
     s.onclick = ev => {
       const b = ev.target.closest('button');
       if (!b) return;
@@ -1682,6 +1700,7 @@ function entryForm(existing, preset = {}) {
         draw(s);
         s.querySelector(`[data-set="${set}"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true });
       } else if (open) { capture(s); st.open = st.open === open ? null : open; draw(s); s.querySelector(`[data-open="${open}"]`).focus({ preventScroll: true }); s.querySelector('.form-choices')?.scrollIntoView({ block: 'nearest' }); }
+      else if ('before' in b.dataset) { capture(s); st.before = !before().on; showBefore(s); s.querySelector('[data-before]').focus({ preventScroll: true }); }
       else if ('allcats' in b.dataset) { capture(s); st.allCats = true; draw(s); }
       else if ('newperson' in b.dataset) { capture(s); st.newPerson = true; draw(s); s.querySelector('#f-newperson')?.focus(); }
       else if ('del' in b.dataset) {
@@ -1708,6 +1727,8 @@ function entryForm(existing, preset = {}) {
       if (existing?.recurringId) { rec.recurringId = existing.recurringId; rec.recurringDue = existing.recurringDue; }
       if (act.id === 'borrow' && isValidDate(st.payBy)) rec.payBy = st.payBy;
       if (act.type === 'expense' && st.zakatFor) rec.zakatFor = st.zakatFor;
+      const old = before();
+      if (old.on) { rec.before = true; delete rec.accountId; } else if (old.can && st.before === false) rec.before = false;
       if (act.source) rec.source = act.source;
       if (act.method) rec.method = act.method;
       if (act.needs === 'category') {
@@ -1734,10 +1755,10 @@ function entryForm(existing, preset = {}) {
       if (existing) db.entries = db.entries.map(x => (x.id === existing.id ? rec : x));
       else db.entries.push(rec);
       ui.historyDays[rec.date] = true; // so History shows what was just saved
-      db.settings.lastAccount = st.accountId;
+      if (!old.on) db.settings.lastAccount = st.accountId;
       persist(); closeSheet(); render();
       if (existing) { toast('Saved'); return; }
-      toast(`${act.label}: ${money(amount)}`, () => {
+      toast(`${act.label}: ${money(amount)}${old.on ? '. Balances stay the same' : ''}`, () => {
         db.entries = db.entries.filter(x => x.id !== rec.id);
         if (newPerson && !db.entries.some(x => x.personId === newPerson.id)) db.people = db.people.filter(x => x.id !== newPerson.id);
         persist(); return 'Entry removed';
@@ -2442,6 +2463,7 @@ const VIEW_ACTIONS = {
   kind: v => { ui.reportBar = null; ui.reportKind = v; ui.reportAnchor = new Date(); render(); },
   repview: v => { ui.reportView = v; render(); },
   repopen: v => { ui.reportOpen = ui.reportOpen === v ? null : v; render(); },
+  oldentries: () => beforeSheet(),
   savedmonth: () => showReport('savings'),
   person: v => personDetail(v),
   com: v => committeeDetail(v),
