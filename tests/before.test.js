@@ -112,3 +112,41 @@ test('the mark survives a reload and a restore, and bad values are dropped', asy
   assert.deepEqual(r, [[true, undefined], [undefined, 'hbl'], [undefined, 'hbl'], [false, 'hbl']]);
   await context.close();
 });
+
+test('a committee that began before the app asks what was paid and received, and adds it without touching the balances', async () => {
+  const { page, context, errors } = await openApp(data([], { committees: [] }), at);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.click('.tabs button[data-tab="invest"]'); await page.click('[data-newcom]');
+  assert.equal(await page.isVisible('#m-old'), false, 'not for one that starts this month');
+  await page.fill('#m-name', 'Office'); await page.fill('#m-inst', '10000'); await page.fill('#m-months', '10'); await page.fill('#m-turn', '3'); await page.fill('#m-start', '2026-08');
+  assert.deepEqual([await page.inputValue('#m-paid'), await page.inputValue('#m-got')], ['4', '100,000']);
+  assert.match(await flat(page, '#m-old'), /1 Dec 2026.*4 of 10 paid. You still have Rs 60,000 to pay back/);
+  await checkScreen(page, '#sheet');
+  await page.fill('#m-paid', '11'); await page.click('#sheet [type=submit]');
+  assert.match(await page.textContent('#toast'), /0 to 10/); assert.equal((await saved(page) || []).length, 0);
+  await page.fill('#m-paid', '3'); await page.fill('#m-months', '12');
+  assert.equal(await page.inputValue('#m-paid'), '3', 'a typed figure is kept');
+  await page.fill('#m-months', '10'); await page.click('#sheet [type=submit]');
+  assert.deepEqual(await figures(page), { acc: 105000, lent: 0, com: -70000, inv: 0, owe: 0 });
+  assert.deepEqual((await saved(page)).map(e => [e.date, e.amount, e.before]), [['2026-08-01', 10000, true], ['2026-09-01', 10000, true], ['2026-10-01', 10000, true], ['2026-10-01', 100000, true]]);
+  await page.click('[data-com]');
+  assert.match(await flat(page, '#sheet'), /3 of 10 installments paid/);
+  await page.click('[data-editcom]');
+  assert.equal(await page.isVisible('#m-old'), false, 'not asked twice');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('a committee already in the app can get its old payments too, but nothing is added unless typed', async () => {
+  const { page, context, errors } = await openApp(data([], { committees: [{ ...office, payoutTurn: 8 }] }), at);
+  await page.evaluate(() => committeeForm(db.committees[0]));
+  assert.deepEqual([await page.inputValue('#m-paid'), await page.inputValue('#m-got')], ['', '']);
+  await page.fill('#m-name', 'New name'); await page.click('#sheet [type=submit]');
+  assert.equal(await page.evaluate(() => db.entries.length), 0);
+  await page.evaluate(() => committeeForm(db.committees[0]));
+  await page.fill('#m-paid', '4'); await page.click('#sheet [type=submit]');
+  assert.deepEqual(await figures(page), { acc: 105000, lent: 0, com: 40000, inv: 0, owe: 0 });
+  assert.equal(await page.evaluate(() => db.committees.length), 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

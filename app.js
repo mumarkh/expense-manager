@@ -2064,6 +2064,7 @@ function committeeForm(existing) {
         <div class="field" style="width:34%"><label for="m-turn">My payout turn</label><input id="m-turn" inputmode="numeric" value="${esc(c.payoutTurn)}"></div>
       </div>
       <p class="hint" id="m-sum"></p>
+      ${committeeBeforeFields()}
       ${existing && !committeeSummary(existing).entries.length ? '<button type="button" class="btn danger" data-delcom>Delete committee</button>' : ''}
       <div class="sheet-foot"><button class="btn" type="submit">${existing ? 'Save' : 'Add committee'}</button></div>
     </form>`, s => {
@@ -2072,7 +2073,8 @@ function committeeForm(existing) {
       const turn = parseInt(s.querySelector('#m-turn').value, 10) || 1, start = s.querySelector('#m-start').value;
       s.querySelector('#m-sum').textContent = inst && n ? `You pay ${money(inst)} × ${n} = ${money(inst * n)} in total and receive ${money(inst * n)} at turn ${turn}${start ? ' (' + monthLabel(addMonths(start, turn - 1)) + ')' : ''}.` : '';
     };
-    upd(); s.oninput = upd;
+    const old = committeeBefore(s, existing);
+    upd(); old.show(); s.oninput = ev => { upd(); old.show(ev); };
     s.onclick = ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if ('close' in b.dataset) askCloseSheet();
@@ -2088,9 +2090,12 @@ function committeeForm(existing) {
       const startMonth = s.querySelector('#m-start').value || today().slice(0, 7);
       if (!isValidMonth(startMonth)) { toast('Check the first month'); return; }
       if (!name || !installment || !(months > 0 && months <= 600) || !(payoutTurn >= 1 && payoutTurn <= months)) { toast('Check the committee details'); return; }
-      if (existing) Object.assign(existing, { name, installment, months, payoutTurn, startMonth });
-      else db.committees.push({ id: uid(), name, installment, months, payoutTurn, startMonth, createdAt: new Date().toISOString() });
-      persist(); closeSheet(); render(); toast('Committee saved');
+      const c = { id: existing?.id || uid(), name, installment, months, payoutTurn, startMonth };
+      const entries = old.entries(c); if (!entries) return; // a figure is wrong, and it said so
+      if (existing) Object.assign(existing, c);
+      else db.committees.push({ ...c, createdAt: new Date().toISOString() });
+      db.entries.push(...entries);
+      persist(); closeSheet(); render(); toast(entries.length ? 'Committee saved. Balances stay the same' : 'Committee saved');
     };
   });
 }
