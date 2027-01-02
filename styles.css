@@ -482,6 +482,9 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .budget-bar > div { background: var(--good); }
 .budget-bar.near > div { background: var(--warn); }
 .budget-bar.over > div { background: var(--danger); }
+#b-plan:not(:empty) { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--brand-soft); }
+#b-plan .row { flex-wrap: wrap; gap: 0 8px; }
+#b-plan .amt { font-size: 1.15rem; font-weight: 800; }
 .limits-head { position: sticky; top: var(--topbar-h, 70px); z-index: 2; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin: 0 -14px 6px; padding: 8px 14px; background: var(--card); }
 .limits-head .muted { font-size: .85rem; font-weight: 600; }
 .limits-head .amt { font-size: 1.15rem; font-weight: 800; }

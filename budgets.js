@@ -109,7 +109,7 @@ function budgetForm() {
   const cats = db.categories.map(c => ({ c, usual: usualSpending(c.id) })).sort((a, b) => (b.usual || 0) - (a.usual || 0));
   return `<form class="card" autocomplete="off" novalidate>
       <div class="field"><label for="b-target">Save each month</label><input id="b-target" data-money inputmode="decimal" placeholder="No target" value="${db.budgets.target ? numFmt.format(db.budgets.target) : ''}">
-        <p class="hint" id="b-share" style="margin:4px 0 0"></p></div>
+        <div id="b-plan"></div></div>
       <div class="limits-head"><span class="muted">Most to spend in a month</span><b class="amt" id="b-total"></b></div>
       ${cats.map(({ c, usual }) => `<div class="budget-row">
         <div class="grow"><label for="b-${esc(c.id)}" class="title">${esc(c.emoji)} ${esc(c.name)}</label><div class="small muted">${usual === null ? 'No full month yet' : `Usually ${money(usual)}`}</div></div>
@@ -126,11 +126,16 @@ function mountBudgetForm(form) {
   const limitInputs = [...form.querySelectorAll('[data-limit]')];
   /** The limits added up as they are typed. Their heading stays below the top bar, so the sum is in view at the last one too. */
   const total = () => { form.querySelector('#b-total').textContent = money(sum(limitInputs, i => parseAmount(i.value))); };
-  const share = () => {
-    const n = parseAmount(target.value);
-    form.querySelector('#b-share').textContent = !n ? '' : income ? `About ${Math.round((n / income) * 100)}% of your ${monthLabel(base)} income.` : '';
+  /** What is left to plan with once the savings are set aside. */
+  const plan = () => {
+    const save = parseAmount(target.value), room = income - save, month = esc(monthLabel(base));
+    form.querySelector('#b-plan').innerHTML = !save ? ''
+      : !income ? '<div class="small muted">Add your income to see how much you can plan with.</div>'
+      : room < 0 ? `<div class="small bad">This is ${money(-room)} more than your ${month} income.</div>`
+      : `<div class="row between"><span>Plan your budget in</span><b class="amt">${money(room)}</b></div>
+        <div class="small muted">${month} income ${money(income)}, less savings</div>`;
   };
-  const update = () => { share(); total(); };
+  const update = () => { plan(); total(); };
   update(); form.oninput = update;
   form.onsubmit = ev => {
     ev.preventDefault();
