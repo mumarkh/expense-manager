@@ -110,12 +110,12 @@ function budgetForm() {
   return `<form class="card" autocomplete="off" novalidate>
       <div class="field"><label for="b-target">Save each month</label><input id="b-target" data-money inputmode="decimal" placeholder="No target" value="${db.budgets.target ? numFmt.format(db.budgets.target) : ''}">
         <p class="hint" id="b-share" style="margin:4px 0 0"></p></div>
-      <div class="theme-label">Most to spend in a month</div>
+      <div class="limits-head"><span class="muted">Most to spend in a month</span><b class="amt" id="b-total"></b></div>
       ${cats.map(({ c, usual }) => `<div class="budget-row">
         <div class="grow"><label for="b-${esc(c.id)}" class="title">${esc(c.emoji)} ${esc(c.name)}</label><div class="small muted">${usual === null ? 'No full month yet' : `Usually ${money(usual)}`}</div></div>
         <input id="b-${esc(c.id)}" data-limit="${esc(c.id)}" data-money inputmode="decimal" placeholder="No limit" value="${limits.has(c.id) ? numFmt.format(limits.get(c.id)) : ''}"></div>`).join('')}
       <p class="small muted">"Usually" is your average over the last 3 full months. The same budgets repeat every month until you change them.</p>
-      <div class="page-foot"><div id="b-total"></div><button class="btn" type="submit">Save budgets</button></div>
+      <div class="page-foot"><button class="btn" type="submit">Save budgets</button></div>
     </form>`;
 }
 function mountBudgetForm(form) {
@@ -124,13 +124,8 @@ function mountBudgetForm(form) {
   const base = incomeOf(now) ? now : last, income = incomeOf(base);
   const target = form.querySelector('#b-target');
   const limitInputs = [...form.querySelectorAll('[data-limit]')];
-  /** The limits added up as they are typed, next to what the income leaves for them after the savings target. */
-  const total = () => {
-    const all = sum(limitInputs, i => parseAmount(i.value)), room = income - (parseAmount(target.value) || 0) - all;
-    const after = `${monthLabel(base).slice(0, 3)} income${parseAmount(target.value) ? ' after savings' : ''}`;
-    form.querySelector('#b-total').innerHTML = `<div class="row between"><span>Total of all limits</span><b class="amt">${money(all)}</b></div>${!all || !income ? ''
-      : `<div class="small ${room < 0 ? 'bad' : 'muted'}">${room < 0 ? `${money(-room)} more than ${esc(after)}` : room ? `${money(room)} left from ${esc(after)}` : `The same as ${esc(after)}`}</div>`}`;
-  };
+  /** The limits added up as they are typed. Their heading stays below the top bar, so the sum is in view at the last one too. */
+  const total = () => { form.querySelector('#b-total').textContent = money(sum(limitInputs, i => parseAmount(i.value))); };
   const share = () => {
     const n = parseAmount(target.value);
     form.querySelector('#b-share').textContent = !n ? '' : income ? `About ${Math.round((n / income) * 100)}% of your ${monthLabel(base)} income.` : '';
