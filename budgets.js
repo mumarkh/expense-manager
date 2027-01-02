@@ -110,7 +110,7 @@ function budgetForm() {
   return `<form class="card" autocomplete="off" novalidate>
       <div class="field"><label for="b-target">Save each month</label><input id="b-target" data-money inputmode="decimal" placeholder="No target" value="${db.budgets.target ? numFmt.format(db.budgets.target) : ''}">
         <p class="hint" id="b-share" style="margin:4px 0 0"></p></div>
-      <div class="theme-label">Most to spend in a month</div>
+      <div class="limits-head"><span class="muted">Most to spend in a month</span><b class="amt" id="b-total"></b></div>
       ${cats.map(({ c, usual }) => `<div class="budget-row">
         <div class="grow"><label for="b-${esc(c.id)}" class="title">${esc(c.emoji)} ${esc(c.name)}</label><div class="small muted">${usual === null ? 'No full month yet' : `Usually ${money(usual)}`}</div></div>
         <input id="b-${esc(c.id)}" data-limit="${esc(c.id)}" data-money inputmode="decimal" placeholder="No limit" value="${limits.has(c.id) ? numFmt.format(limits.get(c.id)) : ''}"></div>`).join('')}
@@ -123,15 +123,19 @@ function mountBudgetForm(form) {
   const incomeOf = ym => byType(db.entries.filter(e => inRange(e, monthRange(ym))), 'income');
   const base = incomeOf(now) ? now : last, income = incomeOf(base);
   const target = form.querySelector('#b-target');
+  const limitInputs = [...form.querySelectorAll('[data-limit]')];
+  /** The limits added up as they are typed. Their heading stays below the top bar, so the sum is in view at the last one too. */
+  const total = () => { form.querySelector('#b-total').textContent = money(sum(limitInputs, i => parseAmount(i.value))); };
   const share = () => {
     const n = parseAmount(target.value);
     form.querySelector('#b-share').textContent = !n ? '' : income ? `About ${Math.round((n / income) * 100)}% of your ${monthLabel(base)} income.` : '';
   };
-  share(); form.oninput = share;
+  const update = () => { share(); total(); };
+  update(); form.oninput = update;
   form.onsubmit = ev => {
     ev.preventDefault();
     const read = inp => (/^[\s0.,]*$/.test(inp.value) ? 0 : parseAmount(inp.value)); // empty or 0 means none
-    const inputs = [target, ...form.querySelectorAll('[data-limit]')], bad = inputs.find(i => read(i) === null);
+    const inputs = [target, ...limitInputs], bad = inputs.find(i => read(i) === null);
     if (bad) { toast('Enter a valid amount: digits only'); bad.focus(); return; }
     const hidden = db.budgets.limits.filter(l => !db.categories.some(c => c.id === l.categoryId));
     db.budgets = { target: read(target), limits: [...inputs.slice(1).filter(i => read(i)).map(i => ({ categoryId: i.dataset.limit, amount: read(i) })), ...hidden] };

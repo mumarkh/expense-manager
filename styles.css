@@ -482,6 +482,9 @@ div.day-line + .list:not(:last-child) { border-bottom: 1px solid var(--line); }
 .budget-bar > div { background: var(--good); }
 .budget-bar.near > div { background: var(--warn); }
 .budget-bar.over > div { background: var(--danger); }
+.limits-head { position: sticky; top: var(--topbar-h, 70px); z-index: 2; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin: 0 -14px 6px; padding: 8px 14px; background: var(--card); }
+.limits-head .muted { font-size: .85rem; font-weight: 600; }
+.limits-head .amt { font-size: 1.15rem; font-weight: 800; }
 .budget-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .budget-row label { display: block; }
 .budget-row input { width: 128px; flex: none; min-height: 48px; padding: 10px 12px; text-align: right; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
@@ -519,11 +522,12 @@ body.locked > :not(#lock):not(#splash) { visibility: hidden !important; transiti
 @keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
 @media (prefers-reduced-motion: reduce) { .page-in { animation: none; } }
 .page-foot { position: sticky; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom)); z-index: 3; margin: 14px -14px -14px; padding: 12px 14px; background: var(--card); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
-.budget-row input, #b-target { scroll-margin: 100px 0 160px; }
+.budget-row input, #b-target { scroll-margin: calc(var(--topbar-h, 70px) + 56px) 0 160px; }
 /* With the keyboard open there is little height left, so the tabs step aside while typing on a page. */
 @media (max-height: 480px) {
   body:has(#view .page-foot):has(#view input:focus) .tabs { display: none; }
   body:has(#view input:focus) .page-foot { bottom: 0; }
+  .budget-row input, #b-target { scroll-margin-bottom: 90px; }
 }
 
 /* Advisor */

@@ -948,6 +948,9 @@ window.addEventListener('scroll', () => {
   lastScroll = y;
 }, { passive: true });
 
+// --topbar-h is how tall the top bar is now: its text can wrap. Headings that stay in view stop right below it.
+new ResizeObserver(() => document.documentElement.style.setProperty('--topbar-h', `${$('.topbar').offsetHeight}px`)).observe($('.topbar'));
+
 /** With large text on the phone, some rows get another layout (.big-text in styles.css). Measured, because Android enlarges text without telling the page. */
 function checkTextSize() {
   const probe = document.createElement('span');

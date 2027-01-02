@@ -74,6 +74,34 @@ test('budgets are set from Settings, with the usual spending of the last 3 full 
   await context.close();
 });
 
+test('the Budgets screen adds up the limits as they are typed, next to their heading', async () => {
+  const { page, context, errors } = await openApp(baseData({ budgets, entries: [salary(130000, '2026-12-01')] }), at);
+  const head = () => text(page, '.limits-head');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => openSettingsPage('budgets'));
+  assert.match(await head(), /^Most to spend in a month Rs 70,000$/);
+  await page.fill('[data-limit="home"]', '15000'); assert.match(await head(), /Rs 85,000$/);
+  await page.fill('#b-target', '1'); assert.match(await head(), /Rs 85,000$/, 'the savings target is not a limit');
+  await page.fill('[data-limit="home"]', '12x'); assert.match(await head(), /Rs 70,000$/, 'what is not an amount is not counted');
+  await page.fill('[data-limit="home"]', ''); assert.match(await head(), /Rs 70,000$/);
+  await checkScreen(page, '#view');
+  // Short, as with the keyboard open: the total stays in view, and the box typed in is clear of it and of Save.
+  await page.setViewportSize({ width: 320, height: 380 });
+  await page.waitForFunction(() => !document.querySelector('#view').getAnimations({ subtree: true }).length); // the page slides in
+  const ids = await page.$$eval('[data-limit]', els => els.map(e => e.id));
+  for (const id of [...ids, ...ids.slice().reverse()]) {
+    const ok = await page.evaluate(x => {
+      const e = document.getElementById(x), box = s => document.querySelector(s).getBoundingClientRect();
+      e.focus(); e.scrollIntoView({ block: 'nearest' });
+      const r = e.getBoundingClientRect(), h = box('.limits-head');
+      return r.top >= h.bottom - 1 && r.bottom <= box('.page-foot').top + 1 && h.top >= box('.topbar').bottom - 1 && (scrollY < 200 || h.top <= box('.topbar').bottom + 1);
+    }, id);
+    assert.ok(ok, `${id} ${await page.evaluate(x => JSON.stringify(['#' + x, '.topbar', '.limits-head', '.page-foot'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top, r.bottom]; })), id)}`);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('a new entry warns before going over, and can still be added', async () => {
   const { page, context, errors } = await openApp(baseData({ budgets, entries: [spend(32000, '2026-12-05', 'groceries')], settings: { openingDate: '2026-01-01', setupDone: true, welcomeSeen: true, lastAccount: 'hbl' } }), at);
   await openNewEntry(page);
