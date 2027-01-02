@@ -102,6 +102,26 @@ test('the Budgets screen adds up the limits as they are typed, next to their hea
   await context.close();
 });
 
+test('below the amount to save, the Budgets screen says how much there is to plan with', async () => {
+  const { page, context, errors } = await openApp(baseData({ entries: [salary(180000, '2026-12-01')] }), at);
+  const plan = async save => { await page.fill('#b-target', save); return (await text(page, '#b-plan')).trim(); };
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => openSettingsPage('budgets'));
+  assert.equal(await text(page, '#b-plan'), '', 'nothing until an amount to save is typed');
+  assert.equal(await plan('50000'), 'Plan your budget in Rs 130,000 Dec 2026 income Rs 180,000, less savings');
+  await checkScreen(page, '#view');
+  assert.match(await plan('180000'), /Plan your budget in Rs 0 /);
+  assert.equal(await plan('200000'), 'This is Rs 20,000 more than your Dec 2026 income.');
+  assert.equal(await plan('5x'), '');
+  const reopen = date => page.evaluate(d => { if (d) db.entries[0].date = d; else db.entries = []; pageTyped = false; leaveSettingsPage(); openSettingsPage('budgets'); }, date);
+  await reopen('2026-11-30');
+  assert.match(await plan('50000'), /Rs 130,000 Nov 2026 income/, 'last month\'s income until this month has one');
+  await reopen('');
+  assert.equal(await plan('50000'), 'Add your income to see how much you can plan with.');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('a new entry warns before going over, and can still be added', async () => {
   const { page, context, errors } = await openApp(baseData({ budgets, entries: [spend(32000, '2026-12-05', 'groceries')], settings: { openingDate: '2026-01-01', setupDone: true, welcomeSeen: true, lastAccount: 'hbl' } }), at);
   await openNewEntry(page);
