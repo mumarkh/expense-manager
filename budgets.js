@@ -115,7 +115,7 @@ function budgetForm() {
         <div class="grow"><label for="b-${esc(c.id)}" class="title">${esc(c.emoji)} ${esc(c.name)}</label><div class="small muted">${usual === null ? 'No full month yet' : `Usually ${money(usual)}`}</div></div>
         <input id="b-${esc(c.id)}" data-limit="${esc(c.id)}" data-money inputmode="decimal" placeholder="No limit" value="${limits.has(c.id) ? numFmt.format(limits.get(c.id)) : ''}"></div>`).join('')}
       <p class="small muted">"Usually" is your average over the last 3 full months. The same budgets repeat every month until you change them.</p>
-      <div class="page-foot"><button class="btn" type="submit">Save budgets</button></div>
+      <div class="page-foot"><div id="b-total"></div><button class="btn" type="submit">Save budgets</button></div>
     </form>`;
 }
 function mountBudgetForm(form) {
@@ -123,15 +123,24 @@ function mountBudgetForm(form) {
   const incomeOf = ym => byType(db.entries.filter(e => inRange(e, monthRange(ym))), 'income');
   const base = incomeOf(now) ? now : last, income = incomeOf(base);
   const target = form.querySelector('#b-target');
+  const limitInputs = [...form.querySelectorAll('[data-limit]')];
+  /** The limits added up as they are typed, next to what the income leaves for them after the savings target. */
+  const total = () => {
+    const all = sum(limitInputs, i => parseAmount(i.value)), room = income - (parseAmount(target.value) || 0) - all;
+    const after = `${monthLabel(base).slice(0, 3)} income${parseAmount(target.value) ? ' after savings' : ''}`;
+    form.querySelector('#b-total').innerHTML = `<div class="row between"><span>Total of all limits</span><b class="amt">${money(all)}</b></div>${!all || !income ? ''
+      : `<div class="small ${room < 0 ? 'bad' : 'muted'}">${room < 0 ? `${money(-room)} more than ${esc(after)}` : room ? `${money(room)} left from ${esc(after)}` : `The same as ${esc(after)}`}</div>`}`;
+  };
   const share = () => {
     const n = parseAmount(target.value);
     form.querySelector('#b-share').textContent = !n ? '' : income ? `About ${Math.round((n / income) * 100)}% of your ${monthLabel(base)} income.` : '';
   };
-  share(); form.oninput = share;
+  const update = () => { share(); total(); };
+  update(); form.oninput = update;
   form.onsubmit = ev => {
     ev.preventDefault();
     const read = inp => (/^[\s0.,]*$/.test(inp.value) ? 0 : parseAmount(inp.value)); // empty or 0 means none
-    const inputs = [target, ...form.querySelectorAll('[data-limit]')], bad = inputs.find(i => read(i) === null);
+    const inputs = [target, ...limitInputs], bad = inputs.find(i => read(i) === null);
     if (bad) { toast('Enter a valid amount: digits only'); bad.focus(); return; }
     const hidden = db.budgets.limits.filter(l => !db.categories.some(c => c.id === l.categoryId));
     db.budgets = { target: read(target), limits: [...inputs.slice(1).filter(i => read(i)).map(i => ({ categoryId: i.dataset.limit, amount: read(i) })), ...hidden] };

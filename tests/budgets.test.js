@@ -74,6 +74,31 @@ test('budgets are set from Settings, with the usual spending of the last 3 full 
   await context.close();
 });
 
+test('the Budgets screen adds up the limits as they are typed, against the income after savings', async () => {
+  const { page, context, errors } = await openApp(baseData({ budgets, entries: [salary(130000, '2026-12-01')] }), at);
+  const total = () => text(page, '#b-total');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => openSettingsPage('budgets'));
+  assert.match(await total(), /^Total of all limits Rs 70,000 Rs 10,000 left from Dec income after savings$/);
+  assert.ok(await page.$eval('#b-total', e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; }), 'in view without scrolling');
+  await page.fill('[data-limit="home"]', '15000');
+  assert.match(await total(), /Rs 85,000 Rs 5,000 more than Dec income after savings$/);
+  await page.fill('[data-limit="home"]', '10000'); assert.match(await total(), /Rs 80,000 The same as Dec income/);
+  await page.fill('#b-target', ''); assert.match(await total(), /Rs 50,000 left from Dec income$/);
+  await page.fill('[data-limit="home"]', '12x'); assert.match(await total(), /limits Rs 70,000/, 'what is not an amount is not counted');
+  await checkScreen(page, '#view');
+  // Short, as with the keyboard open: the box typed in stays clear of the total.
+  await page.setViewportSize({ width: 320, height: 380 });
+  for (const id of await page.$$eval('[data-limit]', els => els.map(e => e.id))) {
+    await page.evaluate(x => { const e = document.getElementById(x); e.focus(); e.scrollIntoView({ block: 'nearest' }); }, id);
+    assert.ok(await page.evaluate(x => document.getElementById(x).getBoundingClientRect().bottom <= document.querySelector('.page-foot').getBoundingClientRect().top + 1, id), id);
+  }
+  await page.evaluate(() => { db.entries = []; pageTyped = false; leaveSettingsPage(); openSettingsPage('budgets'); });
+  assert.match(await total(), /^Total of all limits Rs 70,000$/, 'no comparison without an income');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('a new entry warns before going over, and can still be added', async () => {
   const { page, context, errors } = await openApp(baseData({ budgets, entries: [spend(32000, '2026-12-05', 'groceries')], settings: { openingDate: '2026-01-01', setupDone: true, welcomeSeen: true, lastAccount: 'hbl' } }), at);
   await openNewEntry(page);
